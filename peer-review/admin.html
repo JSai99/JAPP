@@ -48,6 +48,9 @@ th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: lef
 th { color: var(--dim); font-weight: 600; font-size: 13px; white-space: nowrap; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tablewrap { overflow-x: auto; }
+details.who { border-top: 1px solid var(--line); padding: 10px 0; }
+details.who summary { cursor: pointer; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+details.who .tablewrap { margin-top: 8px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
@@ -308,6 +311,13 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
         <div class="row"><h2 style="margin:0">文字回饋</h2><span style="flex:1"></span>
           <button class="ghost small" id="btn-csv-comments">匯出 Excel（CSV）</button></div>
         <div id="r-comments"></div>
+      </div>
+      <div class="card">
+        <div class="row"><h2 style="margin:0">組間評分：逐人檢視</h2><span style="flex:1"></span>
+          <label>只看 <select id="r-who-group"><option value="">全部組別</option></select></label>
+          <button class="ghost small" id="btn-csv-who">匯出 Excel（CSV）</button></div>
+        <p class="sub" style="margin-top:6px">只有老師看得到。每位同學給各組的分數與評語，只供了解學生想法，不影響上方成績。點名字展開。組內互評與「最力推組員」為完全匿名，系統沒有記錄是誰給的，因此不在此列。</p>
+        <div id="r-who" style="margin-top:8px"></div>
       </div>
     </div>
   </section>
@@ -884,6 +894,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     const nHid = [...A.inter, ...A.intraScores].reduce((n, r) => n + (r.hidden_texts?.length || 0), 0);
     $('r-comments').innerHTML = html ? `<p class="sub" style="margin-top:8px">公布前請先過目。不適合公開的評語按「隱藏」，匯出時就不會出現（目前隱藏 ${nHid} 則）。</p>` + html
       : '<p class="sub" style="margin-top:8px">還沒有文字回饋。</p>';
+    renderWho();
     $('r-comments').querySelectorAll('[data-hide]').forEach((b) => b.onclick = async () => {
       const list = b.dataset.kind === 'inter' ? A.inter : A.intraScores;
       const r = list.find((x) => x.id === b.dataset.hide), key = b.dataset.key, cur = r.hidden_texts || [];
@@ -893,6 +904,39 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
       catch (e) { b.disabled = false; fail(e); }
     });
   }
+  // 組間評分逐人檢視（老師限定，只讀）
+  function whoRows() {
+    const interC = scoredCrit('inter'), textCrit = A.crit.filter((c) => c.kind === 'inter' && qt(c) === 'text');
+    const gf = $('r-who-group').value;
+    return A.members.filter((m) => !gf || m.group.id === gf).map((m) => {
+      const rs = A.inter.filter((r) => r.rater_id === m.id)
+        .map((r) => ({ r, g: A.groups.find((g) => g.id === r.target_group_id) }))
+        .sort((a, b) => ((a.g.report_order ?? 999) - (b.g.report_order ?? 999)) || (a.g.position - b.g.position))
+        .map(({ r, g }) => {
+          const vals = interC.map((c) => r.scores?.[c.id] ?? null), got = vals.filter((v) => v != null);
+          return { r, g, vals, avg: got.length ? got.reduce((a, b) => a + b, 0) / got.length : null, texts: commentItems(r, textCrit).map((it) => ({ ...it, hid: isHidden(r, it.key) })) };
+        });
+      const all = rs.flatMap((x) => x.vals.filter((v) => v != null));
+      return { m, rs, avg: all.length ? all.reduce((a, b) => a + b, 0) / all.length : null };
+    });
+  }
+  function renderWho() {
+    const sel = $('r-who-group'), cur = sel.value;
+    sel.innerHTML = '<option value="">全部組別</option>' + A.groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+    sel.value = A.groups.some((g) => g.id === cur) ? cur : '';
+    const interC = scoredCrit('inter'), rows = whoRows();
+    $('r-who').innerHTML = rows.length ? rows.map(({ m, rs, avg }) => `<details class="who"><summary>${groupChip(m.group.name, m.group.position, 'sm')}<b>${esc(m.name)}</b> <span class="sub">${esc(m.student_no)}　評了 ${rs.length}/${A.groups.length - 1} 組${avg != null ? `・平均給 ${fmt(avg)} 分` : ''}</span></summary>
+      ${rs.length ? `<div class="tablewrap"><table><tr><th>評的組</th>${interC.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}<th class="num">平均</th><th>評語</th></tr>${rs.map((x) => `<tr><td>${groupChip(x.g.name, x.g.position, 'sm')}</td>${x.vals.map((v) => `<td class="num">${v ?? '–'}</td>`).join('')}<td class="num"><b>${fmt(x.avg)}</b></td><td>${x.texts.map((t) => `<div class="${t.hid ? 'sub' : ''}">${esc(t.text)}${t.hid ? '（已隱藏）' : ''}</div>`).join('') || '<span class="sub">–</span>'}</td></tr>`).join('')}</table></div>` : '<p class="sub">還沒有評任何一組。</p>'}</details>`).join('')
+      : '<p class="sub">還沒有名單。</p>';
+  }
+  $('r-who-group').onchange = renderWho;
+  $('btn-csv-who').onclick = () => {
+    const interC = scoredCrit('inter');
+    const rows = [['評分者組別', '評分者', '學號', '評的組', ...interC.map((c) => c.label), '平均', '評語', '評語已隱藏']];
+    whoRows().forEach(({ m, rs }) => rs.forEach((x) => rows.push([m.group.name, m.name, m.student_no, x.g.name, ...x.vals, x.avg == null ? '' : x.avg.toFixed(2),
+      x.texts.map((t) => t.text).join('\n'), x.texts.some((t) => t.hid) ? '是' : ''])));
+    downloadCsv('組間評分逐人', rows);
+  };
   const isHidden = (r, key) => (r.hidden_texts || []).includes(key);
   // 每則文字回饋帶一個 key（題目 id；舊格式整段評語用 '_'），隱藏時記這個 key
   function commentItems(r, textCrit) {
