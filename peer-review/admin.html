@@ -243,7 +243,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
       </div>
       <div class="card">
         <div class="row"><h2 style="margin:0">組別與代碼</h2><span class="sp" style="flex:1"></span><span class="sub" id="roster-time"></span><button class="ghost small" id="btn-roster-refresh">🔄 重新整理</button><button class="ghost small" id="btn-print">🖨 列印代碼紙條</button></div>
-        <p class="sub">學生若換手機或選錯名字，按名字旁的「重設」即可重新選擇。</p>
+        <p class="sub">學生換手機或換瀏覽器時，點自己的名字並輸入學號就能自行接續（名單需有學號），這裡會標示「自行接續」次數。選錯名字時才需要按「重設」。</p>
         <div class="groups" id="groups"></div>
       </div>
     </div>
@@ -667,12 +667,12 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     $('roster-time').textContent = A.members.length ? `已綁定 ${nOn}/${A.members.length}・${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} 更新　` : '';
     $('groups').innerHTML = A.groups.map((g) => `<div class="grp" style="border-top:5px solid ${groupColor(g.position)}"><div class="row" style="justify-content:space-between">${groupChip(g.name, g.position)}<span class="code">${esc(g.code)}</span></div>
       <ul style="margin-top:6px">${g.members.map((m) => `<li><span>${esc(m.name)} <span class="sub">${esc(m.student_no)}</span></span>
-        <span>${m.claim_token ? `<span class="pill ok">已綁定</span> <button class="ghost small" data-reset="${m.id}">重設</button>` : '<span class="sub">未登入</span>'}${A.act.inter_paced ? ` <button class="ghost small ${m.makeup ? 'on' : ''}" data-makeup="${m.id}" title="不受逐組開放與晚到限制">${m.makeup ? '✓ 可補評' : '補評'}</button>` : ''}</span></li>`).join('')}</ul></div>`).join('')
+        <span>${m.claim_token ? `<span class="pill ok">已綁定</span>${m.rebind_count ? ` <span class="sub" title="最近一次：${new Date(m.rebound_at).toLocaleString('zh-TW')}">自行接續 ${m.rebind_count} 次</span>` : ''} <button class="ghost small" data-reset="${m.id}">重設</button>` : '<span class="sub">未登入</span>'}${A.act.inter_paced ? ` <button class="ghost small ${m.makeup ? 'on' : ''}" data-makeup="${m.id}" title="不受逐組開放與晚到限制">${m.makeup ? '✓ 可補評' : '補評'}</button>` : ''}</span></li>`).join('')}</ul></div>`).join('')
       || '<p class="sub">還沒有名單，請在上方貼上。</p>';
     $('groups').querySelectorAll('[data-reset]').forEach((b) => b.onclick = async () => {
       const m = A.members.find((x) => x.id === b.dataset.reset);
       if (!confirm(`重設「${m.name}」的手機綁定？之後他可以在任何手機重新選自己的名字（已送出的評分會保留）。`)) return;
-      try { await q(db.from('members').update({ claim_token: null }).eq('id', m.id)); await reload(); renderRoster(); } catch (e) { fail(e); }
+      try { await q(db.from('members').update({ claim_token: null, rebind_fails: 0, rebind_locked_until: null }).eq('id', m.id)); await reload(); renderRoster(); } catch (e) { fail(e); }
     });
     $('groups').querySelectorAll('[data-makeup]').forEach((b) => b.onclick = async () => {
       const m = A.members.find((x) => x.id === b.dataset.makeup);
@@ -763,7 +763,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
         await q(db.from('intra_scores').delete().in('target_member_id', mids));
         await q(db.from('intra_done').delete().in('rater_id', mids));
         await q(db.from('pick_done').delete().in('rater_id', mids));
-        await q(db.from('members').update({ claim_token: null, arrived_at: null }).in('id', mids));
+        await q(db.from('members').update({ claim_token: null, arrived_at: null, rebind_count: 0, rebound_at: null, rebind_fails: 0, rebind_locked_until: null }).in('id', mids));
       }
       if (cids.length) await q(db.from('pick_votes').delete().in('criterion_id', cids));
       if (gids.length) await q(db.from('groups').update({ inter_opened_at: null }).in('id', gids));
