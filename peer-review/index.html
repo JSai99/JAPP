@@ -118,7 +118,8 @@ button:disabled { opacity: .45; cursor: default; }
 <canvas id="bg" aria-hidden="true"></canvas>
 <main>
   <!-- 1. 輸入組別代碼 -->
-  <section id="step-load" class="hidden"><p class="sub" style="text-align:center;margin-top:30vh">載入中…</p></section>
+  <section id="step-load" class="hidden"><p class="sub" id="load-msg" style="text-align:center;margin-top:30vh">載入中…</p>
+    <p style="text-align:center"><button id="btn-retry" class="hidden" style="margin-top:14px">再試一次</button></p></section>
   <section id="step-code">
     <h1>同儕互評</h1>
     <p class="sub">請輸入老師發給你們組的代碼</p>
@@ -141,6 +142,14 @@ button:disabled { opacity: .45; cursor: default; }
       <div class="names" id="names"></div>
       <p class="err" id="err-name"></p>
     </div>
+    <!-- 名字已綁在別的瀏覽器或手機：本人輸入學號即可接續 -->
+    <div class="card hidden" id="rebind">
+      <h2 id="rebind-title"></h2>
+      <p class="sub">這個名字已在另一個瀏覽器或手機上使用。若是你本人，輸入學號就能在這裡繼續，已送出的評分都會保留。</p>
+      <input id="rebind-no" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="學號" placeholder="學號" style="margin-top:12px">
+      <button id="btn-rebind" class="full">繼續</button>
+      <p class="err" id="err-rebind"></p>
+    </div>
   </section>
 
   <!-- 3. 評分總覽 -->
@@ -154,7 +163,7 @@ button:disabled { opacity: .45; cursor: default; }
       <button data-tab="inter" class="on">評其他組</button>
       <button data-tab="intra">評組員</button>
     </div>
-    <p class="anon hidden" id="anon-note">🔒 組內互評完全匿名，連老師也看不到是誰給的分數。</p>
+    <p class="anon hidden" id="anon-note"></p>
     <p class="progress" id="progress"></p>
     <div id="picks"></div>
     <div class="list" id="list"></div>
@@ -186,11 +195,13 @@ button:disabled { opacity: .45; cursor: default; }
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // localStorage 可能被封鎖（無痕模式等），一律包起來
+  // localStorage 可能被封鎖或寫不進去（無痕模式等）：同時留一份在記憶體，
+  // 否則每次取裝置識別碼都會產生新的，選完名字後送出評分就被當成另一支手機
+  const mem = {};
   const store = {
-    get(k) { try { return JSON.parse(localStorage.getItem('peer:' + k)); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem('peer:' + k, JSON.stringify(v)); } catch {} },
-    del(k) { try { localStorage.removeItem('peer:' + k); } catch {} },
+    get(k) { if (k in mem) return mem[k]; try { return JSON.parse(localStorage.getItem('peer:' + k)); } catch { return null; } },
+    set(k, v) { mem[k] = v; try { localStorage.setItem('peer:' + k, JSON.stringify(v)); } catch {} },
+    del(k) { delete mem[k]; try { localStorage.removeItem('peer:' + k); } catch {} },
   };
   function deviceToken() {
     let t = store.get('device');
@@ -215,40 +226,66 @@ button:disabled { opacity: .45; cursor: default; }
   }
   function errMsg(e) {
     const m = e?.message || String(e);
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return '連線失敗，請確認網路後再試一次';
+    if (isNetErr(e)) return '連線失敗，請確認網路後再試一次';
     return m;
   }
+  // 資料庫函式自己回報的錯誤代碼是 P0001；其他（斷線、逾時、伺服器忙碌）都當成暫時性問題
+  const isNetErr = (e) => e?.code !== 'P0001';
+  const sleep = (ms) => new Promise((f) => setTimeout(f, ms));
+  // 可以安全重送的動作：重送不會造成重複資料，連線不穩時自動多試兩次
+  const RETRY = new Set(['student_enter', 'student_claim', 'student_rebind']);
   async function rpc(name, args) {
-    const { data, error } = await db.rpc(name, args);
-    if (error) throw error;
-    return data;
+    for (let i = 0; ; i++) {
+      let error;
+      try { const r = await db.rpc(name, args); if (!r.error) return r.data; error = r.error; } catch (e) { error = e; }
+      if (!isNetErr(error) || !RETRY.has(name) || i >= 2) throw error;
+      await sleep(600 * (i + 1));
+    }
   }
 
   // ── 1. 代碼 ──
-  async function enterCode(code) {
+  // boot：開頁時自動帶入代碼（不是學生自己按下一步）
+  async function enterCode(code, boot) {
     $('err-code').textContent = '';
     code = code.trim().toUpperCase();
     if (!code) { $('err-code').textContent = '請輸入代碼'; return; }
     $('btn-code').disabled = true;
     try {
-      S.info = await rpc('student_enter', { p_code: code });
+      let info = await rpc('student_enter', { p_code: code });
+      const mine = store.get('mine');
+      if (boot && mine && mine !== code) {
+        // 手機記得另一組代碼：同一場活動就維持原本那組（不能換組）；不同場（例：期中→期末）就用剛掃的新代碼
+        const old = await rpc('student_enter', { p_code: mine }).catch((e) => { if (isNetErr(e)) throw e; return null; });
+        if (old && old.activity.id === info.activity.id) { code = mine; info = old; }
+      } else if (boot && !urlCode && !info.activity.is_open && Date.now() - (store.get('mineAt') || 0) > 12 * 3600e3) {
+        // 沒帶代碼進來，而記得的是之前已結束的那一場：請學生輸入這次的代碼（輸入原代碼也會認得本人）
+        applyTheme('plain'); $('code').value = ''; show('code'); return;
+      }
+      S.info = info;
       applyTheme(S.info.activity.theme);
       S.code = code;
       store.set('code', code);
-      const saved = store.get('me:' + code), mine = S.info.members.find((m) => m.id === saved);
-      if (mine && !mine.claimed) {
+      const saved = store.get('me:' + code), me = S.info.members.find((m) => m.id === saved);
+      if (me && !me.claimed) {
         // 這支手機選過名字，但老師按了重設：解除鎖定，改掃的新代碼優先，否則回到選名字
         forgetMe();
-        if (urlCode && urlCode.toUpperCase() !== code) return enterCode(urlCode);
+        if (urlCode && urlCode !== code) return enterCode(urlCode);
         renderNames(); $('err-name').textContent = '老師已重設，請重新選擇你的名字。';
-      } else if (mine) await claim(saved, true);
+      } else if (me) await claim(saved, true);
       else renderNames();
     } catch (e) {
+      if (boot && isNetErr(e)) return showRetry(e, () => enterCode(code, boot));
       $('err-code').textContent = errMsg(e);
       if (code === store.get('mine') && /找不到/.test(e.message)) store.del('mine'); // 活動已刪除，才允許輸入新代碼
       show('code');
     }
     finally { $('btn-code').disabled = false; }
+  }
+  // 連線失敗時停在這裡等重試，不清掉手機記得的名字，也不退回選名字頁
+  function showRetry(e, again) {
+    $('load-msg').textContent = errMsg(e); $('btn-retry').classList.remove('hidden');
+    $('btn-retry').onclick = () => { $('load-msg').textContent = '載入中…'; $('btn-retry').classList.add('hidden'); again(); };
+    show('load');
   }
   $('btn-code').onclick = () => enterCode($('code').value);
   $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') enterCode($('code').value); });
@@ -270,7 +307,7 @@ button:disabled { opacity: .45; cursor: default; }
   function renderNames() {
     $('title-name').textContent = S.info.activity.title;
     $('group-name').innerHTML = groupChip(S.info.group.name, S.info.group.position, 'sm');
-    $('err-name').textContent = '';
+    $('err-name').textContent = ''; $('rebind').classList.add('hidden');
     $('names').innerHTML = S.info.members.map((m) =>
       `<button data-id="${m.id}" class="${m.claimed ? 'taken' : ''}">${esc(m.name)}${m.claimed ? '<br><small>已有人選</small>' : ''}</button>`).join('');
     $('names').querySelectorAll('button').forEach((b) => b.onclick = () => {
@@ -287,17 +324,41 @@ button:disabled { opacity: .45; cursor: default; }
       S.done.inter = new Set(r.inter_done); S.done.intra = new Set(r.intra_done); S.done.pick = new Set(r.pick_done || []);
       S.arrived = r.arrived_at ? Date.parse(r.arrived_at) : null; S.makeup = !!r.makeup;
       store.set('me:' + S.code, memberId);
+      store.set('mineAt', Date.now());
       store.set('mine', S.code); // 選定名字後，這支手機就固定用這個代碼，不能換
       // 手機下拉不小心重新整理時，回到原本正在填的評分頁（草稿本來就有存）
       let open = null; try { open = JSON.parse(sessionStorage.getItem('peer-open')); } catch {}
       renderHome();
       if (open && !S.done[open.kind]?.has(open.id) && targets(open.kind).some((t) => t.id === open.id)) openForm(open.kind, open.id);
     } catch (e) {
+      if (!silent && S.me?.id === memberId && isNetErr(e)) return alertErr(e); // 按「重新整理」時斷線：留在原頁
+      if (silent && isNetErr(e)) return showRetry(e, () => claim(memberId, true));
       if (silent) { store.del('me:' + S.code); renderNames(); }
-      $('err-name').textContent = errMsg(e);
+      if (/另一支手機/.test(e.message)) askRebind(memberId);
+      else $('err-name').textContent = errMsg(e);
       if (!silent) show('name');
     }
   }
+  let rebindId = null;
+  function askRebind(memberId) {
+    rebindId = memberId; renderNames();
+    $('rebind-title').textContent = `你是「${S.info.members.find((m) => m.id === memberId).name}」本人嗎？`;
+    $('err-name').textContent = ''; $('err-rebind').textContent = ''; $('rebind-no').value = '';
+    $('rebind').classList.remove('hidden');
+    $('rebind').scrollIntoView({ block: 'center' });
+  }
+  $('btn-rebind').onclick = async () => {
+    const no = $('rebind-no').value.trim();
+    if (!no) { $('err-rebind').textContent = '請輸入學號'; return; }
+    $('btn-rebind').disabled = true; $('err-rebind').textContent = '';
+    try {
+      const r = await rpc('student_rebind', { p_code: S.code, p_member: rebindId, p_token: deviceToken(), p_student_no: no });
+      if (!r.ok) $('err-rebind').textContent = r.error;
+      else await claim(rebindId, false);
+    } catch (e) { $('err-rebind').textContent = errMsg(e); }
+    finally { $('btn-rebind').disabled = false; }
+  };
+  $('rebind-no').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-rebind').click(); });
 
   // ── 3. 總覽 ──
   const qt = (c) => c.qtype || (c.is_text ? 'text' : 'score');
@@ -328,6 +389,7 @@ button:disabled { opacity: .45; cursor: default; }
     const pq = pickQs(S.tab);
     const total = list.length + pq.length;
     const n = list.filter((t) => done.has(t.id)).length + pq.filter((c) => S.done.pick.has(c.id)).length;
+    $('anon-note').textContent = a.intra_named ? '🔒 組員不會看到是誰評的。' : '🔒 組內互評完全匿名，連老師也看不到是誰給的分數。';
     $('anon-note').classList.toggle('hidden', S.tab !== 'intra');
     $('progress').textContent = n === total && total
       ? `全部完成（${n}/${total}），謝謝你！`
@@ -390,7 +452,7 @@ button:disabled { opacity: .45; cursor: default; }
       try {
         await rpc('student_pick', { p_code: S.code, p_member: S.me.id, p_token: deviceToken(), p_criterion: cid, p_target: b.dataset.t });
         S.done.pick.add(cid); toast('已送出 ✓'); renderHome();
-      } catch (e) { if (/已重設/.test(e.message)) return onReset(); $('progress').textContent = errMsg(e); if (/回答過/.test(e.message)) { S.done.pick.add(cid); renderHome(); } }
+      } catch (e) { if (/已重設/.test(e.message)) return onReset(); if (/另一支手機/.test(e.message)) return askRebind(S.me.id); $('progress').textContent = errMsg(e); if (/回答過/.test(e.message)) { S.done.pick.add(cid); renderHome(); } }
     });
   }
 
@@ -462,16 +524,17 @@ button:disabled { opacity: .45; cursor: default; }
       renderHome();
     } catch (e) {
       if (/已重設/.test(e.message)) return onReset();
+      if (/另一支手機/.test(e.message)) return askRebind(S.me.id); // 草稿仍在，接續後可再送出
+      if (/已經評過/.test(e.message)) { S.done[kind].add(id); toast('這份已經送出過了 ✓'); return renderHome(); } // 上次其實有送達，只是沒收到回應
       $('err-form').textContent = errMsg(e);
-      if (/已經評過/.test(e.message)) { S.done[kind].add(id); }
     } finally { $('btn-submit').disabled = false; }
   };
 
   // ── 啟動：網址帶 ?code= 或上次輸入過的代碼 ──
-  const urlCode = new URLSearchParams(location.search).get('code');
-  const start = store.get('mine') || urlCode || store.get('code');
+  const urlCode = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
+  const start = urlCode || store.get('mine') || store.get('code');
   // 重新進來（含手機下拉重新整理）時先套上次的背景、顯示載入中，不閃出輸入代碼頁
-  if (start) { applyTheme(store.get('theme')); show('load'); $('code').value = start; enterCode(start); }
+  if (start) { applyTheme(store.get('theme')); show('load'); $('code').value = start; enterCode(start, true); }
   else show('code');
 })();
 </script>
