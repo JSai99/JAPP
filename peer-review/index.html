@@ -389,7 +389,7 @@ button:disabled { opacity: .45; cursor: default; }
     const pq = pickQs(S.tab);
     const total = list.length + pq.length;
     const n = list.filter((t) => done.has(t.id)).length + pq.filter((c) => S.done.pick.has(c.id)).length;
-    $('anon-note').textContent = a.intra_named ? '🔒 同學之間看不到是誰評的，只有老師看得到。' : '🔒 組內互評完全匿名，連老師也看不到是誰給的分數。';
+    $('anon-note').textContent = a.intra_named ? '🔒 組員不會看到是誰評的。' : '🔒 組內互評完全匿名，連老師也看不到是誰給的分數。';
     $('anon-note').classList.toggle('hidden', S.tab !== 'intra');
     $('progress').textContent = n === total && total
       ? `全部完成（${n}/${total}），謝謝你！`
