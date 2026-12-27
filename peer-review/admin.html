@@ -203,7 +203,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
         </div>
         <div class="row">
           <label class="switch"><input type="checkbox" id="s-named"> 組內互評記名（只有老師看得到評分者）</label><span class="sub" id="named-note"></span>
-          <label class="switch"><input type="checkbox" id="s-pin"> 登入要學號加自設四位數密碼（第一次登入時設定，忘記由老師在名單按「重設」）</label>
+          <label class="switch"><input type="checkbox" id="s-pin"> 登入用學號加自設密碼（全班掃同一個 QR code，不用組別代碼；忘記密碼由老師在名單按「重設」）</label>
         </div>
         <div class="row">
           <label>組內加分依據 <select id="s-basis"><option value="pick">組內票選題的得票（例：最力推哪位組員）</option><option value="score">組員給的評分平均</option></select></label>
@@ -256,7 +256,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     <div id="t-share" class="hidden">
       <div class="card">
         <h2>學生填寫網址</h2>
-        <p class="sub">投影 QR code，學生掃描後輸入自己組的代碼。</p>
+        <p class="sub" id="share-hint">投影 QR code，學生掃描後輸入自己組的代碼。</p>
         <div class="share" style="margin-top:12px">
           <div id="qr"></div>
           <div>
@@ -708,12 +708,19 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   }
 
   // ③ 發給學生
-  const studentUrl = () => PEER_CONFIG.studentUrl || new URL('index.html', location.href).href;
+  const baseUrl = () => PEER_CONFIG.studentUrl || new URL('index.html', location.href).href;
+  // 需要密碼的活動：全班共用一個網址（帶活動代碼），學生輸入學號就知道是哪一組
+  const studentUrl = () => { const u = baseUrl(); return A.act?.pin_required && A.act.join_code ? u + (u.includes('?') ? '&' : '?') + 'class=' + encodeURIComponent(A.act.join_code) : u; };
   function renderShare() {
-    const url = studentUrl();
+    const url = studentUrl(), pin = !!A.act.pin_required;
+    $('share-hint').textContent = pin
+      ? '投影 QR code，全班掃同一個。學生輸入學號，第一次自己設定密碼，之後用學號加密碼登入。建議開放評分前先請全班設定好。'
+      : '投影 QR code，學生掃描後輸入自己組的代碼。';
+    $('btn-print2').classList.toggle('hidden', pin);
     $('stu-url').textContent = url;
     const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
     $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+    $('code-list').previousElementSibling.textContent = pin ? '組別代碼（這場活動用不到，學生輸入學號即可）：' : '代碼一覽：';
     $('code-list').innerHTML = A.groups.length ? `<table>${A.groups.map((g) => `<tr><td>${groupChip(g.name, g.position, 'sm')}</td><td><b style="font-family:monospace;font-size:17px;letter-spacing:2px">${esc(g.code)}</b></td></tr>`).join('')}</table>`
       : '<p class="sub">還沒有名單</p>';
   }
@@ -721,7 +728,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   function printSlips() {
     if (!A.groups.length) { alert('還沒有名單'); return; }
     // 每張紙條：組名、代碼、QR code（掃描後直接帶入這組的代碼）。不印網址
-    const url = studentUrl();
+    const url = baseUrl();
     $('slips').innerHTML = A.groups.flatMap((g) => g.members.length ? [g] : []).map((g) => {
       const qr = qrcode(0, 'M'); qr.addData(url + (url.includes('?') ? '&' : '?') + 'code=' + encodeURIComponent(g.code)); qr.make();
       return `<div class="slip"><div class="t">${esc(A.act.title)}</div><div class="g">${esc(g.name)}</div>${qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true })}<div class="c">${esc(g.code)}</div><div class="h">掃描 QR code，或在評分頁輸入代碼</div></div>`;

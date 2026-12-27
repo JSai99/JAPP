@@ -1,10 +1,14 @@
--- 016：活動可設定「學號加自設四位數密碼」登入
+-- 016：活動可設定「學號加自設密碼」登入
 -- 背景：組內互評記名後，冒用別人的名字就有個資與公平問題。原本只靠「先選先贏」加學號接續，同組同學知道彼此學號就能冒用。
--- 做法：活動開啟 pin_required 後，第一次登入要輸入學號並自設四位數密碼，之後換手機或瀏覽器都靠密碼；
+-- 做法：活動開啟 pin_required 後，全班掃同一個 QR code（活動代碼），輸入學號，系統找到組別與姓名；
+--       第一次登入自設密碼（4 到 20 個字元），之後換手機或瀏覽器都靠密碼；
 --       連續猜錯會鎖，密碼只存雜湊（bcrypt），忘記密碼由老師在後台重設。
 -- 沒開啟 pin_required 的活動（期中、其他課）行為完全不變。只新增欄位、資料表與函式，不動任何評分資料。
 
 alter table public.activities add column if not exists pin_required boolean not null default false;
+-- 全班共用的活動代碼（QR code 用）。8 碼，和 6 碼的組別代碼不會相撞
+alter table public.activities add column if not exists join_code text not null default upper(substr(md5(gen_random_uuid()::text), 1, 8));
+create unique index if not exists activities_join_code_key on public.activities (join_code);
 
 -- 密碼另外放一張表，開 RLS 且不給任何 policy：前端（含老師後台）都讀不到雜湊，只能透過下面的函式
 create table if not exists public.member_pins (
@@ -94,11 +98,8 @@ begin
     perform _pin_note_fail();
     return jsonb_build_object('ok', false, 'error', '學號不符，請再確認一次。');
   end if;
-  if coalesce(p_pin, '') !~ '^[0-9]{4}$' then
-    return jsonb_build_object('ok', false, 'error', '密碼要剛好四個數字。');
-  end if;
-  if p_pin ~ '^(.)\1{3}$' or p_pin in ('1234', '4321', '0123', '2345', '3456', '4567', '5678', '6789') or p_pin = right(no, 4) then
-    return jsonb_build_object('ok', false, 'error', '這組密碼太好猜了（四個一樣、連號或學號末四碼），請換一組。');
+  if length(coalesce(p_pin, '')) not between 4 and 20 then
+    return jsonb_build_object('ok', false, 'error', '密碼要 4 到 20 個字。');
   end if;
   if exists (select 1 from members x join groups y on y.id = x.group_id
              where y.activity_id = g.activity_id and x.claim_token = p_token and x.id <> m.id) then
@@ -138,7 +139,7 @@ begin
   if p.locked_until > now() or _pin_src_blocked() then
     return jsonb_build_object('ok', false, 'error', '輸入錯誤太多次，請 15 分鐘後再試，或找老師重設。');
   end if;
-  if coalesce(p_pin, '') !~ '^[0-9]{4}$' or crypt(p_pin, p.pin_hash) <> p.pin_hash then
+  if length(coalesce(p_pin, '')) not between 4 and 20 or crypt(p_pin, p.pin_hash) <> p.pin_hash then
     update member_pins set
       fails = case when fails >= 4 then 0 else fails + 1 end,
       total_fails = total_fails + 1,
@@ -246,7 +247,8 @@ begin
   if not found then raise exception '找不到這個組別代碼' using errcode = 'P0001'; end if;
   select * into a from activities where id = g.activity_id;
   return jsonb_build_object(
-    'activity', jsonb_build_object('id', a.id, 'title', a.title, 'scale_max', a.scale_max, 'is_open', a.is_open, 'intra_enabled', a.intra_enabled, 'intra_named', a.intra_named, 'theme', a.theme, 'inter_paced', a.inter_paced, 'pin_required', a.pin_required),
+    'activity', jsonb_build_object('id', a.id, 'title', a.title, 'scale_max', a.scale_max, 'is_open', a.is_open, 'intra_enabled', a.intra_enabled, 'intra_named', a.intra_named, 'theme', a.theme, 'inter_paced', a.inter_paced, 'pin_required', a.pin_required,
+                                    'join_code', case when a.pin_required then a.join_code end),
     'group', jsonb_build_object('id', g.id, 'name', g.name, 'position', g.position, 'report_order', g.report_order),
     'criteria', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'kind', c.kind, 'label', c.label, 'description', c.description, 'qtype', c.qtype, 'required', c.required) order by c.kind, c.position)
                           from criteria c where c.activity_id = a.id), '[]'::jsonb),
@@ -259,6 +261,51 @@ begin
                               from groups o where o.activity_id = a.id and o.id <> g.id), '[]'::jsonb)
   );
 end $function$;
+
+-- 全班共用 QR code 進來：只回傳活動名稱與主題，學生接著輸入學號
+create or replace function public.student_activity(p_join text)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+declare a activities;
+begin
+  select * into a from activities where join_code = upper(trim(p_join)) and pin_required;
+  if not found then raise exception '找不到這個代碼' using errcode = 'P0001'; end if;
+  return jsonb_build_object('id', a.id, 'title', a.title, 'theme', a.theme, 'pin_required', true, 'join_code', a.join_code);
+end $function$;
+revoke execute on function public.student_activity(text) from public;
+grant execute on function public.student_activity(text) to anon, authenticated;
+
+-- 輸入學號：找到本人的組別與姓名（給本人確認），並告知是否已設過密碼
+create or replace function public.student_lookup(p_join text, p_student_no text)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+declare a activities; n int; m members; g groups; no text := upper(btrim(coalesce(p_student_no, '')));
+begin
+  select * into a from activities where join_code = upper(trim(p_join)) and pin_required;
+  if not found then return jsonb_build_object('ok', false, 'error', '找不到這個代碼'); end if;
+  if _pin_src_blocked() then return jsonb_build_object('ok', false, 'error', '輸入錯誤太多次，請 10 分鐘後再試，或找老師。'); end if;
+  select count(*) into n from members x join groups y on y.id = x.group_id
+   where y.activity_id = a.id and upper(btrim(x.student_no)) = no and no <> '';
+  if n = 0 then
+    perform _pin_note_fail();
+    return jsonb_build_object('ok', false, 'error', '名單上找不到這個學號，請再確認一次。若確定沒打錯，請找老師。');
+  end if;
+  if n > 1 then return jsonb_build_object('ok', false, 'error', '名單上這個學號重複了，請找老師。'); end if;
+  select x.* into m from members x join groups y on y.id = x.group_id
+   where y.activity_id = a.id and upper(btrim(x.student_no)) = no;
+  select * into g from groups where id = m.group_id;
+  return jsonb_build_object('ok', true, 'code', g.code, 'member', m.id, 'name', m.name,
+                            'group_name', g.name, 'group_position', g.position,
+                            'has_pin', exists (select 1 from member_pins p where p.member_id = m.id));
+end $function$;
+revoke execute on function public.student_lookup(text, text) from public;
+grant execute on function public.student_lookup(text, text) to anon, authenticated;
 
 -- 老師後台：誰設了密碼、誰被鎖（不回傳雜湊）
 create or replace function public.teacher_pin_status(p_activity uuid)
