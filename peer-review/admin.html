@@ -203,6 +203,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
         </div>
         <div class="row">
           <label class="switch"><input type="checkbox" id="s-named"> 組內互評記名（只有老師看得到評分者）</label><span class="sub" id="named-note"></span>
+          <label class="switch"><input type="checkbox" id="s-pin"> 登入要學號加自設四位數密碼（第一次登入時設定，忘記由老師在名單按「重設」）</label>
         </div>
         <div class="row">
           <label>組內加分依據 <select id="s-basis"><option value="pick">組內票選題的得票（例：最力推哪位組員）</option><option value="score">組員給的評分平均</option></select></label>
@@ -246,7 +247,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
       </div>
       <div class="card">
         <div class="row"><h2 style="margin:0">組別與代碼</h2><span class="sp" style="flex:1"></span><span class="sub" id="roster-time"></span><button class="ghost small" id="btn-roster-refresh">🔄 重新整理</button><button class="ghost small" id="btn-print">🖨 列印代碼紙條</button></div>
-        <p class="sub">學生換手機或換瀏覽器時，點自己的名字並輸入學號就能自行接續（名單需有學號），這裡會標示「自行接續」次數。選錯名字時才需要按「重設」。</p>
+        <p class="sub">學生換手機或換瀏覽器時，點自己的名字並輸入學號就能自行接續（名單需有學號），這裡會標示「自行接續」次數。選錯名字時才需要按「重設」。開啟「學號加自設密碼」的活動，這裡會顯示誰已設密碼，忘記密碼或被鎖定時按「重設」。</p>
         <div class="groups" id="groups"></div>
       </div>
     </div>
@@ -456,6 +457,10 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     ]);
     A.act = act; A.crit = crit;
     A.groups = groups.map((g) => ({ ...g, members: g.members.sort((a, b) => a.position - b.position) }));
+    // 需要密碼的活動：誰設了密碼、誰被鎖（讀不到密碼本身）
+    const pins = act.pin_required ? await q(db.rpc('teacher_pin_status', { p_activity: id })) : [];
+    const pinOf = new Map(pins.map((p) => [p.member_id, p]));
+    for (const g of A.groups) for (const m of g.members) m.pin = pinOf.get(m.id) || null;
     A.members = A.groups.flatMap((g) => g.members.map((m) => ({ ...m, group: g })));
     await reloadRatings();
     renderHeader();
@@ -504,6 +509,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     $('s-title').value = A.act.title; $('s-scale').value = A.act.scale_max; $('s-bonus').value = A.act.bonus_max; $('s-intra').checked = A.act.intra_enabled;
     const locked = A.intraDone.length || A.pickDone.length;
     $('s-named').checked = !!A.act.intra_named; $('s-named').disabled = !!locked;
+    $('s-pin').checked = !!A.act.pin_required;
     $('named-note').textContent = locked ? '已有學生送出，不能再切換' : ''; $('s-basis').value = A.act.bonus_basis || 'pick';
     drawThemes();
     critDraft = { inter: A.crit.filter((c) => c.kind === 'inter').map((c) => ({ ...c })), intra: A.crit.filter((c) => c.kind === 'intra').map((c) => ({ ...c })) };
@@ -554,7 +560,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { critDraft[b.dataset.add].push({ label: '', description: '', qtype: 'score' }); drawCrit(); });
   $('btn-save-basic').onclick = async () => {
     const patch = { title: $('s-title').value.trim() || A.act.title, scale_max: Math.max(3, Math.min(100, parseInt($('s-scale').value) || 5)),
-                    bonus_max: Math.max(0, parseFloat($('s-bonus').value) || 0), intra_enabled: $('s-intra').checked, intra_named: $('s-named').checked, bonus_basis: $('s-basis').value };
+                    bonus_max: Math.max(0, parseFloat($('s-bonus').value) || 0), intra_enabled: $('s-intra').checked, intra_named: $('s-named').checked, pin_required: $('s-pin').checked, bonus_basis: $('s-basis').value };
     if (patch.scale_max !== A.act.scale_max && hasRatings() && !confirm('已經有學生送出評分，改變量尺會讓新舊分數標準不一致。確定要改嗎？')) return;
     try { A.act = await q(db.from('activities').update(patch).eq('id', A.act.id).select().single()); renderHeader(); renderSetup();
           $('ok-basic').textContent = '已儲存'; setTimeout(() => $('ok-basic').textContent = '', 2000); }
@@ -676,16 +682,23 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     try { await reload(); renderRoster(); } catch (e) { fail(e); } finally { b.disabled = false; }
   };
   function renderRoster() {
-    const nOn = A.members.filter((m) => m.claim_token).length;
-    $('roster-time').textContent = A.members.length ? `已綁定 ${nOn}/${A.members.length}・${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} 更新　` : '';
+    const nOn = A.members.filter((m) => (A.act.pin_required ? m.pin : m.claim_token)).length;
+    $('roster-time').textContent = A.members.length ? `${A.act.pin_required ? '已設密碼' : '已綁定'} ${nOn}/${A.members.length}・${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} 更新　` : '';
     $('groups').innerHTML = A.groups.map((g) => `<div class="grp" style="border-top:5px solid ${groupColor(g.position)}"><div class="row" style="justify-content:space-between">${groupChip(g.name, g.position)}<span class="code">${esc(g.code)}</span></div>
       <ul style="margin-top:6px">${g.members.map((m) => `<li><span>${esc(m.name)} <span class="sub">${esc(m.student_no)}</span></span>
-        <span>${m.claim_token ? `<span class="pill ok">已綁定</span>${m.rebind_count ? ` <span class="sub" title="最近一次：${new Date(m.rebound_at).toLocaleString('zh-TW')}">自行接續 ${m.rebind_count} 次</span>` : ''} <button class="ghost small" data-reset="${m.id}">重設</button>` : '<span class="sub">未登入</span>'}${A.act.inter_paced ? ` <button class="ghost small ${m.makeup ? 'on' : ''}" data-makeup="${m.id}" title="不受逐組開放與晚到限制">${m.makeup ? '✓ 可補評' : '補評'}</button>` : ''}</span></li>`).join('')}</ul></div>`).join('')
+        <span>${A.act.pin_required ? (m.pin ? `<span class="pill ${m.pin.locked ? 'warn' : 'ok'}" title="設定時間：${new Date(m.pin.set_at).toLocaleString('zh-TW')}">${m.pin.locked_forever ? '已鎖定，需重設' : m.pin.locked ? '暫停 15 分鐘' : '已設密碼'}</span>${m.rebind_count ? ` <span class="sub" title="最近一次：${new Date(m.rebound_at).toLocaleString('zh-TW')}">換裝置 ${m.rebind_count} 次</span>` : ''} <button class="ghost small" data-reset="${m.id}">重設</button>` : `<span class="sub">尚未設定密碼</span>${m.claim_token ? ` <button class="ghost small" data-reset="${m.id}">重設</button>` : ''}`)
+          : m.claim_token ? `<span class="pill ok">已綁定</span>${m.rebind_count ? ` <span class="sub" title="最近一次：${new Date(m.rebound_at).toLocaleString('zh-TW')}">自行接續 ${m.rebind_count} 次</span>` : ''} <button class="ghost small" data-reset="${m.id}">重設</button>` : '<span class="sub">未登入</span>'}${A.act.inter_paced ? ` <button class="ghost small ${m.makeup ? 'on' : ''}" data-makeup="${m.id}" title="不受逐組開放與晚到限制">${m.makeup ? '✓ 可補評' : '補評'}</button>` : ''}</span></li>`).join('')}</ul></div>`).join('')
       || '<p class="sub">還沒有名單，請在上方貼上。</p>';
     $('groups').querySelectorAll('[data-reset]').forEach((b) => b.onclick = async () => {
       const m = A.members.find((x) => x.id === b.dataset.reset);
-      if (!confirm(`重設「${m.name}」的手機綁定？之後他可以在任何手機重新選自己的名字（已送出的評分會保留）。`)) return;
-      try { await q(db.from('members').update({ claim_token: null, rebind_fails: 0, rebind_locked_until: null }).eq('id', m.id)); await reload(); renderRoster(); } catch (e) { fail(e); }
+      if (!confirm(A.act.pin_required
+        ? `重設「${m.name}」的密碼？他要用學號重新設定一組密碼才能登入（已送出的評分會保留）。`
+        : `重設「${m.name}」的手機綁定？之後他可以在任何手機重新選自己的名字（已送出的評分會保留）。`)) return;
+      try {
+        if (A.act.pin_required) await q(db.rpc('teacher_reset_pin', { p_member: m.id }));
+        else await q(db.from('members').update({ claim_token: null, rebind_fails: 0, rebind_locked_until: null }).eq('id', m.id));
+        await reload(); renderRoster();
+      } catch (e) { fail(e); }
     });
     $('groups').querySelectorAll('[data-makeup]').forEach((b) => b.onclick = async () => {
       const m = A.members.find((x) => x.id === b.dataset.makeup);
