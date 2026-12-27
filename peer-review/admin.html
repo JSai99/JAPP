@@ -51,6 +51,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 details.who { border-top: 1px solid var(--line); padding: 10px 0; }
 details.who summary { cursor: pointer; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 details.who .tablewrap { margin-top: 8px; }
+.foldbar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.foldbar + .card { margin-top: 10px; }
+.foldbtn { background: none; color: var(--text); padding: 2px 4px 2px 0; font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; text-align: left; }
+.foldbtn::before { content: ""; width: 8px; height: 8px; margin: 0 2px; border-right: 2px solid var(--dim); border-bottom: 2px solid var(--dim); transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
+.card.folded .foldbtn::before { transform: rotate(-45deg); }
+.card.folded > :not(:first-child), .card.folded > .row > :not(h2) { display: none; }
+.pill.low { background: var(--accent-soft); color: var(--accent); }
+.pill.high { background: var(--warn-soft); color: var(--warn); }
+.pill.same { background: var(--line); color: var(--text); }
+#r-flags .pill { white-space: nowrap; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
@@ -291,39 +301,41 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
 
     <!-- ⑤ 成績 -->
     <div id="t-results" class="hidden">
-      <div class="card">
+      <div class="foldbar"><button class="ghost small" id="btn-unfold">全部展開</button><button class="ghost small" id="btn-fold">全部收合</button></div>
+      <div class="card" data-sec="inter">
         <div class="row">
-          <h2 style="margin:0">組間成績</h2><span style="flex:1"></span>
+          <h2 style="margin:0"><button class="foldbtn" type="button">組間成績</button></h2><span style="flex:1"></span>
           <label class="switch"><input type="checkbox" id="r-trim"> 去掉最高與最低分（評分人數 ≥ 5 時）</label>
           <button class="ghost small" id="btn-csv-inter">匯出 Excel（CSV）</button>
         </div>
         <p class="sub" id="r-inter-note"></p>
         <div class="tablewrap" style="margin-top:10px"><table id="r-inter"></table></div>
       </div>
-      <div class="card" id="r-intra-card">
-        <div class="row"><h2 style="margin:0">組內互評：額外加分</h2><span style="flex:1"></span><button class="ghost small" id="btn-csv-intra">匯出 Excel（CSV）</button></div>
+      <div class="card" data-sec="intra" id="r-intra-card">
+        <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">組內互評：額外加分</button></h2><span style="flex:1"></span><button class="ghost small" id="btn-csv-intra">匯出 Excel（CSV）</button></div>
         <p class="sub" id="r-intra-note"></p>
         <div class="tablewrap" style="margin-top:10px"><table id="r-intra"></table></div>
       </div>
-      <div class="card">
-        <div class="row"><h2 style="margin:0">需要留意的評分</h2><span style="flex:1"></span></div>
-        <p class="sub">只檢查組間評分，評分者以「第幾組的同學 A、B」表示，不顯示姓名。勾選「排除」後，該份評分不列入上方計算（只影響畫面與匯出，不會刪除資料）。</p>
+      <div class="card" data-sec="flags">
+        <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">需要留意的評分 <span class="pill warn hidden" id="r-flags-n"></span></button></h2><span style="flex:1"></span></div>
+        <p class="sub">只有老師看得到。這裡只是提醒，不代表亂評，請按「看明細」對照分數與評語再判斷。勾選「排除」後，這位同學的分數不列入上方計算（只影響這次的畫面與匯出，不會刪除資料，也不影響票選）。</p>
+        <p class="sub" id="r-flags-rule"></p>
         <div class="tablewrap" style="margin-top:10px"><table id="r-flags"></table></div>
       </div>
-      <div class="card">
-        <div class="row"><h2 style="margin:0">文字回饋</h2><span style="flex:1"></span>
+      <div class="card" data-sec="comments">
+        <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">文字回饋</button></h2><span style="flex:1"></span>
           <button class="ghost small" id="btn-csv-comments">匯出 Excel（CSV）</button></div>
         <div id="r-comments"></div>
       </div>
-      <div class="card">
-        <div class="row"><h2 style="margin:0">組間評分：逐人檢視</h2><span style="flex:1"></span>
+      <div class="card" data-sec="who">
+        <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">組間評分：逐人檢視</button></h2><span style="flex:1"></span>
           <label>只看 <select id="r-who-group"><option value="">全部組別</option></select></label>
           <button class="ghost small" id="btn-csv-who">匯出 Excel（CSV）</button></div>
         <p class="sub" style="margin-top:6px">只有老師看得到。每位同學給各組的分數與評語，只供了解學生想法，不影響上方成績。點名字展開。</p>
         <div id="r-who" style="margin-top:8px"></div>
       </div>
-      <div class="card" id="r-whoin-card">
-        <div class="row"><h2 style="margin:0">組內互評：逐人檢視</h2><span style="flex:1"></span>
+      <div class="card" data-sec="whoin" id="r-whoin-card">
+        <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">組內互評：逐人檢視</button></h2><span style="flex:1"></span>
           <label>只看 <select id="r-whoin-group"></select></label>
           <button class="ghost small" id="btn-csv-whoin">匯出 Excel（CSV）</button></div>
         <p class="sub" id="r-whoin-note" style="margin-top:6px"></p>
@@ -826,7 +838,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   function computeInter() {
     const crits = scoredCrit('inter'), max = A.act.scale_max;
     return A.groups.map((g) => {
-      const rs = A.inter.filter((r) => r.target_group_id === g.id && !A.excluded.has(r.rater_id));
+      const rs = A.inter.filter((r) => r.target_group_id === g.id && !A.excluded.has('inter:' + r.rater_id));
       const per = crits.map((c) => mean(trimmed(rs.map((r) => r.scores[c.id]).filter((x) => typeof x === 'number'))));
       const avg = mean(trimmed(rs.map((r) => ratingAvg(r, crits)).filter((x) => x != null)));
       const raterGroups = new Set(rs.map((r) => A.members.find((m) => m.id === r.rater_id)?.group.id));
@@ -838,7 +850,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     const crits = scoredCrit('intra'), max = A.act.scale_max, bonusMax = +A.act.bonus_max, pc = bonusPick();
     const byVotes = A.act.bonus_basis === 'pick' && pc;
     return A.members.map((m) => {
-      const rs = A.intraScores.filter((r) => r.target_member_id === m.id);
+      const rs = A.intraScores.filter((r) => r.target_member_id === m.id && !A.excluded.has('intra:' + r.rater_id));
       const avg = mean(rs.map((r) => ratingAvg(r, crits)).filter((x) => x != null));
       const votes = pc ? votesFor(pc, 'target_member_id', m.id) : null;
       const voters = m.group.members.length - 1;
@@ -846,33 +858,62 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
       return { m, n: rs.length, of: voters, avg, votes, bonus };
     });
   }
-  // 可疑評分只看組間；以「第幾組的同學 A/B/C」呈現，不顯示姓名
-  function raterLabel(id) {
-    const m = A.members.find((x) => x.id === id); if (!m) return '?';
-    const raters = [...new Set(A.inter.filter((r) => A.members.find((x) => x.id === r.rater_id)?.group.id === m.group.id).map((r) => r.rater_id))].sort();
-    return `${m.group.name}的同學 ${String.fromCharCode(65 + raters.indexOf(id))}`;
-  }
+  // 需要留意的評分：每位同學給的分數，和「其他人給同一批對象的平均」相比（不含本人，才不會被自己拉近）
+  // 門檻以 5 點量尺的期中資料校準：差 0.8 分以上算偏低或偏高；九成以上給滿分也列出
+  const flagGap = () => (A.act.scale_max - 1) * 0.2;
   function computeFlags() {
-    const flags = [], interC = scoredCrit('inter');
-    const groupAvg = {}; A.groups.forEach((g) => { groupAvg[g.id] = mean(A.inter.filter((r) => r.target_group_id === g.id).map((r) => ratingAvg(r, interC)).filter((x) => x != null)); });
-    const raters = [...new Set(A.inter.map((r) => r.rater_id))];
-    for (const id of raters) {
-      const mine = A.inter.filter((r) => r.rater_id === id), why = [];
-      if (mine.length >= 2) {
-        const all = mine.flatMap((r) => interC.map((c) => r.scores[c.id])).filter((x) => typeof x === 'number');
-        if (all.length && all.every((x) => x === all[0])) why.push(`給所有組都是 ${all[0]} 分`);
-        const dev = mean(mine.map((r) => Math.abs(ratingAvg(r, interC) - groupAvg[r.target_group_id])));
-        if (dev != null && dev >= A.act.scale_max * 0.25) why.push(`和全班平均相差 ${fmt(dev, 1)} 分`);
+    const max = A.act.scale_max, gap = flagGap(), out = [];
+    const check = (kind, rows, key) => {
+      const crits = scoredCrit(kind); if (!crits.length) return;
+      const list = rows.filter((r) => r.rater_id).map((r) => ({ by: r.rater_id, to: r[key], avg: ratingAvg(r, crits), vals: crits.map((c) => r.scores[c.id]).filter((x) => typeof x === 'number') })).filter((x) => x.avg != null);
+      for (const m of A.members) {
+        const mine = list.filter((x) => x.by === m.id); if (mine.length < 2) continue;
+        const all = mine.flatMap((x) => x.vals), avg = mean(mine.map((x) => x.avg)), why = [];
+        // 只比對有其他人也評過的對象
+        const cmp = mine.map((x) => ({ me: x.avg, others: mean(list.filter((y) => y.to === x.to && y.by !== m.id).map((y) => y.avg)) })).filter((x) => x.others != null);
+        const others = mean(cmp.map((x) => x.others)), diff = mean(cmp.map((x) => x.me - x.others)), dev = mean(cmp.map((x) => Math.abs(x.me - x.others)));
+        const top = all.filter((v) => v === max).length / all.length, E = 1e-9;
+        if (all.every((v) => v === all[0])) why.push(['same', `全部都給 ${all[0]} 分`]);
+        else if (top >= 0.9) why.push(['high', '幾乎都給滿分']);
+        if (diff != null && diff <= -gap + E) why.push(['low', '普遍偏低']);
+        else if (diff != null && diff >= gap - E) why.push(['high', '普遍偏高']);
+        else if (dev != null && dev >= max * 0.25 - E) why.push(['same', '和其他人落差大']);
+        if (why.length) out.push({ key: kind + ':' + m.id, kind, m, why, avg, others, diff });
       }
-      if (why.length) flags.push({ id, label: raterLabel(id), why });
-    }
-    return flags;
+    };
+    check('inter', A.inter, 'target_group_id');
+    if (A.act.intra_enabled && A.act.intra_named) check('intra', A.intraScores, 'target_member_id');
+    return out.sort((a, b) => (a.kind === b.kind ? (a.diff ?? 0) - (b.diff ?? 0) : a.kind === 'inter' ? -1 : 1));
+  }
+  // 大項收合：記在這台電腦，下次打開維持原狀。內容長的預設收起
+  const FOLD_KEY = 'peer-admin:fold', secs = [...document.querySelectorAll('#t-results [data-sec]')];
+  let folded = { comments: true, who: true, whoin: true };
+  try { folded = { ...folded, ...JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') }; } catch {}
+  function setFold(keys, on) {
+    keys.forEach((k) => { folded[k] = on; });
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch {}
+    drawFold();
+  }
+  function drawFold() {
+    secs.forEach((c) => { c.classList.toggle('folded', !!folded[c.dataset.sec]); c.querySelector('.foldbtn').setAttribute('aria-expanded', String(!folded[c.dataset.sec])); });
+  }
+  secs.forEach((c) => { c.querySelector('.foldbtn').onclick = () => setFold([c.dataset.sec], !folded[c.dataset.sec]); });
+  $('btn-fold').onclick = () => setFold(secs.map((c) => c.dataset.sec), true);
+  $('btn-unfold').onclick = () => setFold(secs.map((c) => c.dataset.sec), false);
+  drawFold();
+  // 從提醒跳到這位同學的逐人明細
+  function openWho(kind, id) {
+    const sec = kind === 'inter' ? 'who' : 'whoin';
+    $(`r-${sec}-group`).value = ''; (kind === 'inter' ? renderWho : renderWhoIn)();
+    setFold([sec], false);
+    const d = $('r-' + sec).querySelector(`details[data-m="${id}"]`);
+    if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); }
   }
   function renderResults() {
     const max = A.act.scale_max;
     const interC = scoredCrit('inter'), interPicks = A.crit.filter((c) => c.kind === 'inter' && qt(c) === 'pick');
     const inter = computeInter();
-    $('r-inter-note').textContent = `各面向為 1~${max} 分的平均；「百分制」= 平均 ÷ ${max} × 100，可直接乘上 40% 計入期中成績。「評分組數」可確認是否每組都有評。`;
+    $('r-inter-note').textContent = `各面向為 1~${max} 分的平均；「百分制」= 平均 ÷ ${max} × 100，可直接乘上 40% 計入成績。「評分組數」可確認是否每組都有評。`;
     $('r-inter').innerHTML = `<tr><th>組別</th><th class="num">評分份數</th><th class="num">評分組數</th>${interC.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}<th class="num">平均</th><th class="num">百分制</th>${interPicks.map((c) => `<th class="num">${esc(c.label)}（票）</th>`).join('')}</tr>` +
       inter.map((x) => `<tr><td>${groupChip(x.g.name, x.g.position, 'sm')}</td><td class="num">${x.n}</td><td class="num">${x.groupsRated}/${A.groups.length - 1}</td>${x.per.map((v) => `<td class="num">${fmt(v)}</td>`).join('')}<td class="num"><b>${fmt(x.avg)}</b></td><td class="num"><b>${fmt(x.score100, 1)}</b></td>${interPicks.map((c) => `<td class="num">${votesFor(c, 'target_group_id', x.g.id)}</td>`).join('')}</tr>`).join('');
 
@@ -888,10 +929,14 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     }
 
     const flags = computeFlags();
+    $('r-flags-n').textContent = `${flags.length} 筆`; $('r-flags-n').classList.toggle('hidden', !flags.length);
+    $('r-flags-rule').textContent = `列出條件：平均比其他人給同一批對象的分數低或高 ${fmt(flagGap(), 1)} 分以上、全部給同一分，九成以上給滿分，或有高有低但平均落差達 ${fmt(A.act.scale_max * 0.25)} 分（至少評過 2 個對象）。`
+      + (!intraOn ? '' : A.act.intra_named ? '組間與組內都會檢查；組內人數少，差距僅供參考。' : '這個活動的組內互評是匿名的，只能檢查組間。');
     $('r-flags').innerHTML = flags.length
-      ? `<tr><th>排除</th><th>評分者</th><th>原因</th></tr>` + flags.map((f) => `<tr><td><input type="checkbox" data-ex="${f.id}" ${A.excluded.has(f.id) ? 'checked' : ''}></td><td>${esc(f.label)}</td><td>${f.why.map(esc).join('；')}</td></tr>`).join('')
-      : '<tr><td class="sub">目前沒有明顯異常的組間評分。</td></tr>';
+      ? `<tr><th>排除</th><th>評分者</th><th>類型</th><th>情況</th><th class="num">平均給分</th><th class="num">其他人平均</th><th class="num">相差</th><th></th></tr>` + flags.map((f) => `<tr><td><input type="checkbox" aria-label="排除${esc(f.m.name)}的${f.kind === 'inter' ? '組間' : '組內'}評分" data-ex="${f.key}" ${A.excluded.has(f.key) ? 'checked' : ''}></td><td>${groupChip(f.m.group.name, f.m.group.position, 'sm')} <b>${esc(f.m.name)}</b></td><td>${f.kind === 'inter' ? '組間' : '組內'}</td><td>${f.why.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}</td><td class="num">${fmt(f.avg)}</td><td class="num">${fmt(f.others)}</td><td class="num"><b>${f.diff == null ? '—' : (f.diff > 0 ? '+' : '') + fmt(f.diff)}</b></td><td><button class="ghost small" data-see="${f.key}">看明細</button></td></tr>`).join('')
+      : '<tr><td class="sub">目前沒有需要留意的評分。</td></tr>';
     $('r-flags').querySelectorAll('[data-ex]').forEach((cb) => cb.onchange = () => { cb.checked ? A.excluded.add(cb.dataset.ex) : A.excluded.delete(cb.dataset.ex); renderResults(); });
+    $('r-flags').querySelectorAll('[data-see]').forEach((b) => b.onclick = () => openWho(...b.dataset.see.split(':')));
 
     const groupOf = (id) => A.members.find((m) => m.id === id)?.group.name || '?';
     const textCrit = A.crit.filter((c) => qt(c) === 'text');
@@ -938,7 +983,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     sel.innerHTML = '<option value="">全部組別</option>' + A.groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
     sel.value = A.groups.some((g) => g.id === cur) ? cur : '';
     const interC = scoredCrit('inter'), rows = whoRows();
-    $('r-who').innerHTML = rows.length ? rows.map(({ m, rs, avg }) => `<details class="who"><summary>${groupChip(m.group.name, m.group.position, 'sm')}<b>${esc(m.name)}</b> <span class="sub">${esc(m.student_no)}　評了 ${rs.length}/${A.groups.length - 1} 組${avg != null ? `・平均給 ${fmt(avg)} 分` : ''}</span></summary>
+    $('r-who').innerHTML = rows.length ? rows.map(({ m, rs, avg }) => `<details class="who" data-m="${m.id}"><summary>${groupChip(m.group.name, m.group.position, 'sm')}<b>${esc(m.name)}</b> <span class="sub">${esc(m.student_no)}　評了 ${rs.length}/${A.groups.length - 1} 組${avg != null ? `・平均給 ${fmt(avg)} 分` : ''}</span></summary>
       ${rs.length ? `<div class="tablewrap"><table><tr><th>評的組</th>${interC.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}<th class="num">平均</th><th>評語</th></tr>${rs.map((x) => `<tr><td>${groupChip(x.g.name, x.g.position, 'sm')}</td>${x.vals.map((v) => `<td class="num">${v ?? '–'}</td>`).join('')}<td class="num"><b>${fmt(x.avg)}</b></td><td>${x.texts.map((t) => `<div class="${t.hid ? 'sub' : ''}">${esc(t.text)}${t.hid ? '（已隱藏）' : ''}</div>`).join('') || '<span class="sub">–</span>'}</td></tr>`).join('')}</table></div>` : '<p class="sub">還沒有評任何一組。</p>'}</details>`).join('')
       : '<p class="sub">還沒有名單。</p>';
   }
@@ -973,7 +1018,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     sel.innerHTML = '<option value="">全部組別</option>' + A.groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
     sel.value = A.groups.some((g) => g.id === cur) ? cur : '';
     const crits = scoredCrit('intra');
-    $('r-whoin').innerHTML = whoInRows().map(({ m, rs, pk, avg }) => `<details class="who"><summary>${groupChip(m.group.name, m.group.position, 'sm')}<b>${esc(m.name)}</b> <span class="sub">${esc(m.student_no)}　評了 ${rs.length}/${m.group.members.length - 1} 人${avg != null ? `・平均給 ${fmt(avg)} 分` : ''}</span></summary>
+    $('r-whoin').innerHTML = whoInRows().map(({ m, rs, pk, avg }) => `<details class="who" data-m="${m.id}"><summary>${groupChip(m.group.name, m.group.position, 'sm')}<b>${esc(m.name)}</b> <span class="sub">${esc(m.student_no)}　評了 ${rs.length}/${m.group.members.length - 1} 人${avg != null ? `・平均給 ${fmt(avg)} 分` : ''}</span></summary>
       ${pk.map(({ c, t }) => `<p class="sub" style="margin:6px 0">${esc(c.label)}　<b>${t ? esc(t.name) : '還沒選'}</b></p>`).join('')}
       ${rs.length ? `<div class="tablewrap"><table><tr><th>評的組員</th>${crits.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}<th class="num">平均</th><th>評語</th></tr>${rs.map((x) => `<tr><td>${esc(x.t.name)}</td>${x.vals.map((v) => `<td class="num">${v ?? '–'}</td>`).join('')}<td class="num"><b>${fmt(x.avg)}</b></td><td>${x.texts.map((t) => `<div class="${t.hid ? 'sub' : ''}">${esc(t.text)}${t.hid ? '（已隱藏）' : ''}</div>`).join('') || '<span class="sub">–</span>'}</td></tr>`).join('')}</table></div>` : '<p class="sub">還沒有評任何組員。</p>'}</details>`).join('') || '<p class="sub">還沒有名單。</p>';
   }
