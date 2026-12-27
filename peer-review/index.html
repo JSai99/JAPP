@@ -47,10 +47,12 @@ h2 { font-size: 17px; margin-bottom: 10px; }
 .sub { color: var(--dim); font-size: 14px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 16px; margin-top: 14px; }
 label.f { display: block; font-weight: 600; margin-bottom: 6px; }
-input[type=text], textarea {
+input[type=text], input[type=password], textarea {
   width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg);
   border: 1px solid var(--line); border-radius: 10px; padding: 12px;
 }
+input.pin { letter-spacing: 4px; font-size: 20px; text-align: center; font-weight: 700; }
+#pin label.f { margin-top: 12px; }
 input.code { text-transform: uppercase; letter-spacing: 4px; font-size: 22px; text-align: center; font-weight: 700; }
 textarea { min-height: 90px; resize: vertical; }
 button {
@@ -122,7 +124,7 @@ button:disabled { opacity: .45; cursor: default; }
     <p style="text-align:center"><button id="btn-retry" class="hidden" style="margin-top:14px">再試一次</button></p></section>
   <section id="step-code">
     <h1>同儕互評</h1>
-    <p class="sub">請輸入老師發給你們組的代碼</p>
+    <p class="sub">請輸入老師給的代碼</p>
     <div class="card">
       <label class="f" for="code">組別代碼</label>
       <input id="code" class="code" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="例：K7M2QX">
@@ -150,6 +152,36 @@ button:disabled { opacity: .45; cursor: default; }
       <button id="btn-rebind" class="full">繼續</button>
       <p class="err" id="err-rebind"></p>
     </div>
+  </section>
+
+  <!-- 2b. 需要密碼的活動：全班同一個 QR code，輸入學號後設定或輸入密碼，不用選組別與名字 -->
+  <section id="step-sno" class="hidden">
+    <div class="top"><div><h1 id="title-sno"></h1><p class="sub">同儕互評</p></div></div>
+    <form class="card" id="sno" autocomplete="off">
+      <h2>請輸入學號</h2>
+      <p class="sub">系統會找到你的組別，不用另外輸入組別代碼。</p>
+      <input id="sno-no" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="學號" placeholder="學號" style="margin-top:12px">
+      <button id="btn-sno" class="full" type="submit">下一步</button>
+      <p class="err" id="err-sno"></p>
+    </form>
+    <form class="card hidden" id="pin" autocomplete="off">
+      <p class="sub">學號 <b id="pin-who-no"></b>　<button type="button" class="linkbtn" id="pin-back">不是我，重新輸入</button></p>
+      <h2 id="pin-title" style="margin-top:8px"></h2>
+      <p class="sub" id="pin-sub"></p>
+      <div id="pin-first">
+        <label class="f" for="pin-new">自己設定密碼（4 個字以上）</label>
+        <input id="pin-new" class="pin" type="password" maxlength="20" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+        <label class="f" for="pin-again">再輸入一次密碼</label>
+        <input id="pin-again" class="pin" type="password" maxlength="20" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+      </div>
+      <div id="pin-login">
+        <label class="f" for="pin-old">密碼</label>
+        <input id="pin-old" class="pin" type="password" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <button id="btn-pin" class="full" type="submit"></button>
+      <p class="err" id="err-pin"></p>
+      <p class="sub" id="pin-foot"></p>
+    </form>
   </section>
 
   <!-- 3. 評分總覽 -->
@@ -216,7 +248,7 @@ button:disabled { opacity: .45; cursor: default; }
 
   function show(step) {
     const same = !$('step-' + step).classList.contains('hidden');
-    for (const s of ['load', 'code', 'name', 'home', 'form']) $('step-' + s).classList.toggle('hidden', s !== step);
+    for (const s of ['load', 'code', 'name', 'sno', 'home', 'form']) $('step-' + s).classList.toggle('hidden', s !== step);
     if (step !== 'form' && step !== 'load') { try { sessionStorage.removeItem('peer-open'); } catch {} }
     if (!same) window.scrollTo(0, 0);
   }
@@ -233,7 +265,7 @@ button:disabled { opacity: .45; cursor: default; }
   const isNetErr = (e) => e?.code !== 'P0001';
   const sleep = (ms) => new Promise((f) => setTimeout(f, ms));
   // 可以安全重送的動作：重送不會造成重複資料，連線不穩時自動多試兩次
-  const RETRY = new Set(['student_enter', 'student_claim', 'student_rebind']);
+  const RETRY = new Set(['student_enter', 'student_claim', 'student_rebind', 'student_activity', 'student_lookup']);
   async function rpc(name, args) {
     for (let i = 0; ; i++) {
       let error;
@@ -251,8 +283,19 @@ button:disabled { opacity: .45; cursor: default; }
     if (!code) { $('err-code').textContent = '請輸入代碼'; return; }
     $('btn-code').disabled = true;
     try {
-      let info = await rpc('student_enter', { p_code: code });
       const mine = store.get('mine');
+      let info;
+      try { info = await rpc('student_enter', { p_code: code }); }
+      catch (e) {
+        // 不是組別代碼：可能是全班共用的活動代碼（需要密碼的活動）
+        if (isNetErr(e)) throw e;
+        const act = await rpc('student_activity', { p_join: code }).catch((e2) => { if (isNetErr(e2)) throw e2; return null; });
+        if (!act) throw e;
+        // 這個裝置已經登入過同一場活動：直接回到本人的評分頁
+        const old = mine ? await rpc('student_enter', { p_code: mine }).catch((e2) => { if (isNetErr(e2)) throw e2; return null; }) : null;
+        if (old && old.activity.id === act.id) return enterCode(mine, boot);
+        return showSno(act);
+      }
       if (boot && mine && mine !== code) {
         // 手機記得另一組代碼：同一場活動就維持原本那組（不能換組）；不同場（例：期中→期末）就用剛掃的新代碼
         const old = await rpc('student_enter', { p_code: mine }).catch((e) => { if (isNetErr(e)) throw e; return null; });
@@ -307,6 +350,7 @@ button:disabled { opacity: .45; cursor: default; }
   function renderNames() {
     $('title-name').textContent = S.info.activity.title;
     $('group-name').innerHTML = groupChip(S.info.group.name, S.info.group.position, 'sm');
+    if (S.info.activity.pin_required) return showSno(S.info.activity);
     $('err-name').textContent = ''; $('rebind').classList.add('hidden');
     $('names').innerHTML = S.info.members.map((m) =>
       `<button data-id="${m.id}" class="${m.claimed ? 'taken' : ''}">${esc(m.name)}${m.claimed ? '<br><small>已有人選</small>' : ''}</button>`).join('');
@@ -334,13 +378,15 @@ button:disabled { opacity: .45; cursor: default; }
       if (!silent && S.me?.id === memberId && isNetErr(e)) return alertErr(e); // 按「重新整理」時斷線：留在原頁
       if (silent && isNetErr(e)) return showRetry(e, () => claim(memberId, true));
       if (silent) { store.del('me:' + S.code); renderNames(); }
-      if (/另一支手機/.test(e.message)) askRebind(memberId);
+      if (S.info.activity.pin_required && !isNetErr(e)) showSno(S.info.activity, /已重設/.test(e.message) ? '' : errMsg(e));
+      else if (/另一支手機/.test(e.message)) askRebind(memberId);
       else $('err-name').textContent = errMsg(e);
       if (!silent) show('name');
     }
   }
   let rebindId = null;
   function askRebind(memberId) {
+    if (S.info.activity.pin_required) return showSno(S.info.activity);
     rebindId = memberId; renderNames();
     $('rebind-title').textContent = `你是「${S.info.members.find((m) => m.id === memberId).name}」本人嗎？`;
     $('err-name').textContent = ''; $('err-rebind').textContent = ''; $('rebind-no').value = '';
@@ -359,6 +405,79 @@ button:disabled { opacity: .45; cursor: default; }
     finally { $('btn-rebind').disabled = false; }
   };
   $('rebind-no').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-rebind').click(); });
+
+  // ── 2b. 需要密碼的活動：學號 → 設定或輸入密碼 ──
+  // act：{ title, theme, join_code }。L：student_lookup 找到的本人（組別代碼、姓名、是否設過密碼）
+  let L = null;
+  function showSno(act, msg) {
+    S.join = act.join_code; S.me = null; L = null;
+    applyTheme(act.theme);
+    $('title-sno').textContent = act.title;
+    $('sno').classList.remove('hidden'); $('pin').classList.add('hidden');
+    $('err-sno').textContent = msg || '';
+    show('sno');
+  }
+  $('sno').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const no = $('sno-no').value.trim();
+    if (!no) { $('err-sno').textContent = '請輸入學號'; return; }
+    $('btn-sno').disabled = true; $('err-sno').textContent = '';
+    try {
+      const r = await rpc('student_lookup', { p_join: S.join, p_student_no: no });
+      if (!r.ok) { $('err-sno').textContent = r.error; return; }
+      L = { ...r, no }; askPin();
+    } catch (e) { $('err-sno').textContent = errMsg(e); }
+    finally { $('btn-sno').disabled = false; }
+  };
+  function askPin() {
+    const first = !L.has_pin;
+    $('pin-who-no').textContent = L.no.toUpperCase();
+    $('pin-title').innerHTML = `${esc(L.name)} ${groupChip(L.group_name, L.group_position, 'sm')}`;
+    $('pin-sub').textContent = first
+      ? '第一次登入，請自己設定一組密碼。之後換手機或瀏覽器，都用學號和這組密碼登入。'
+      : '請輸入你第一次登入時自己設定的密碼。';
+    $('pin-first').classList.toggle('hidden', !first); $('pin-login').classList.toggle('hidden', first);
+    $('btn-pin').textContent = first ? '設定密碼並登入' : '登入';
+    $('pin-foot').textContent = first
+      ? '密碼請自己記住，不要告訴同學。'
+      : '忘記密碼請找老師重設，已送出的評分都會保留。';
+    for (const id of ['pin-new', 'pin-again', 'pin-old']) $(id).value = '';
+    $('err-pin').textContent = '';
+    $('sno').classList.add('hidden'); $('pin').classList.remove('hidden');
+    $(first ? 'pin-new' : 'pin-old').focus({ preventScroll: true });
+  }
+  $('pin-back').onclick = () => { L = null; $('pin').classList.add('hidden'); $('sno').classList.remove('hidden'); $('sno-no').value = ''; $('sno-no').focus(); };
+  $('pin').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const err = (t) => { $('err-pin').textContent = t; };
+    const first = !L.has_pin, args = { p_code: L.code, p_member: L.member, p_token: deviceToken() };
+    if (first) {
+      const a = $('pin-new').value, b = $('pin-again').value;
+      if (a.length < 4) return err('密碼至少要 4 個字');
+      if (a !== b) return err('兩次輸入的密碼不一樣，請再輸入一次');
+      args.p_student_no = L.no; args.p_pin = a;
+    } else {
+      const a = $('pin-old').value;
+      if (a.length < 4) return err('請輸入密碼');
+      args.p_pin = a;
+    }
+    $('btn-pin').disabled = true; err('');
+    try {
+      const r = await rpc(first ? 'student_pin_set' : 'student_pin_login', args);
+      if (r.ok) {
+        // 登入成功：之後的流程和原本一樣，用本人那一組的代碼
+        S.info = await rpc('student_enter', { p_code: L.code });
+        S.code = L.code; store.set('code', L.code);
+        return await claim(L.member, false);
+      }
+      if (r.code === 'has_pin' || r.code === 'no_pin') {
+        // 畫面上的狀態過期了（剛被設定，或老師剛重設）：換成對的表單
+        L.has_pin = r.code === 'has_pin'; askPin();
+      }
+      err(r.error);
+    } catch (e) { err(errMsg(e)); }
+    finally { $('btn-pin').disabled = false; }
+  };
 
   // ── 3. 總覽 ──
   const qt = (c) => c.qtype || (c.is_text ? 'text' : 'score');
@@ -531,7 +650,8 @@ button:disabled { opacity: .45; cursor: default; }
   };
 
   // ── 啟動：網址帶 ?code= 或上次輸入過的代碼 ──
-  const urlCode = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
+  const qs = new URLSearchParams(location.search);
+  const urlCode = (qs.get('code') || qs.get('class') || '').trim().toUpperCase();
   const start = urlCode || store.get('mine') || store.get('code');
   // 重新進來（含手機下拉重新整理）時先套上次的背景、顯示載入中，不閃出輸入代碼頁
   if (start) { applyTheme(store.get('theme')); show('load'); $('code').value = start; enterCode(start, true); }
