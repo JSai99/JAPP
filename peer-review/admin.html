@@ -61,6 +61,10 @@ details.who .tablewrap { margin-top: 8px; }
 .pill.high { background: var(--warn-soft); color: var(--warn); }
 .pill.same { background: var(--line); color: var(--text); }
 #r-flags .pill { white-space: nowrap; }
+.flagname { background: none; color: var(--accent); padding: 4px 2px; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.flagname::after { content: " ▾"; font-size: 12px; }
+.flagname[aria-expanded="true"]::after { content: " ▴"; }
+.flagmore > td { background: var(--line-soft, rgba(127,127,127,.06)); padding: 6px 10px 12px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
@@ -319,7 +323,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
       </div>
       <div class="card" data-sec="flags">
         <div class="row"><h2 style="margin:0"><button class="foldbtn" type="button">需要留意的評分 <span class="pill warn hidden" id="r-flags-n"></span></button></h2><span style="flex:1"></span></div>
-        <p class="sub">只有老師看得到。這裡只是提醒，不代表亂評，請按「看明細」對照分數與評語再判斷。勾選「排除」後，這位同學的分數不列入上方計算（只影響這次的畫面與匯出，不會刪除資料，也不影響票選）。</p>
+        <p class="sub">只有老師看得到。這裡只是提醒，不代表亂評，點名字就會展開這位同學給的分數、其他人的平均與評語，可對照著判斷。這一區只供查看，不影響成績。</p>
         <p class="sub" id="r-flags-rule"></p>
         <div class="tablewrap" style="margin-top:10px"><table id="r-flags"></table></div>
       </div>
@@ -447,7 +451,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   const qt = (c) => c.qtype || (c.is_text ? 'text' : 'score');
   const hasRatings = () => A.inter.length || A.intraDone.length || A.pickDone.length;
   const TABS = ['setup', 'roster', 'share', 'progress', 'results'];
-  const A = { act: null, crit: [], groups: [], members: [], inter: [], intraScores: [], intraDone: [], picks: [], pickDone: [], tab: 'setup', excluded: new Set() };
+  const A = { act: null, crit: [], groups: [], members: [], inter: [], intraScores: [], intraDone: [], picks: [], pickDone: [], tab: 'setup', flagOpen: new Set() };
   async function openAct(id) {
     try {
       A.act = await q(db.from('activities').select('*').eq('id', id).single());
@@ -455,7 +459,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     const urlTab = new URLSearchParams(location.search).get('t');
     if (TABS.includes(urlTab)) A.tab = urlTab;
     history.replaceState(null, '', '?a=' + id + (A.tab !== 'setup' ? '&t=' + A.tab : ''));
-    A.excluded = new Set();
+    A.flagOpen = new Set();
     view('act');
     await reload();
     setTab(A.tab);
@@ -858,7 +862,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   function computeInter() {
     const crits = scoredCrit('inter'), max = A.act.scale_max;
     return A.groups.map((g) => {
-      const rs = A.inter.filter((r) => r.target_group_id === g.id && !A.excluded.has('inter:' + r.rater_id));
+      const rs = A.inter.filter((r) => r.target_group_id === g.id);
       const per = crits.map((c) => mean(trimmed(rs.map((r) => r.scores[c.id]).filter((x) => typeof x === 'number'))));
       const avg = mean(trimmed(rs.map((r) => ratingAvg(r, crits)).filter((x) => x != null)));
       const raterGroups = new Set(rs.map((r) => A.members.find((m) => m.id === r.rater_id)?.group.id));
@@ -870,7 +874,7 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     const crits = scoredCrit('intra'), max = A.act.scale_max, bonusMax = +A.act.bonus_max, pc = bonusPick();
     const byVotes = A.act.bonus_basis === 'pick' && pc;
     return A.members.map((m) => {
-      const rs = A.intraScores.filter((r) => r.target_member_id === m.id && !A.excluded.has('intra:' + r.rater_id));
+      const rs = A.intraScores.filter((r) => r.target_member_id === m.id);
       const avg = mean(rs.map((r) => ratingAvg(r, crits)).filter((x) => x != null));
       const votes = pc ? votesFor(pc, 'target_member_id', m.id) : null;
       const voters = m.group.members.length - 1;
@@ -921,13 +925,18 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
   $('btn-fold').onclick = () => setFold(secs.map((c) => c.dataset.sec), true);
   $('btn-unfold').onclick = () => setFold(secs.map((c) => c.dataset.sec), false);
   drawFold();
-  // 從提醒跳到這位同學的逐人明細
-  function openWho(kind, id) {
-    const sec = kind === 'inter' ? 'who' : 'whoin';
-    $(`r-${sec}-group`).value = ''; (kind === 'inter' ? renderWho : renderWhoIn)();
-    setFold([sec], false);
-    const d = $('r-' + sec).querySelector(`details[data-m="${id}"]`);
-    if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); }
+  // 提醒列展開後的明細：給每個對象的分數、其他人給同一對象的平均、評語（資料與逐人檢視相同，不受該區的組別篩選影響）
+  function flagDetail({ kind, m }) {
+    const inter = kind === 'inter', key = inter ? 'target_group_id' : 'target_member_id', rows = inter ? A.inter : A.intraScores;
+    const crits = scoredCrit(kind), textCrit = A.crit.filter((c) => c.kind === kind && qt(c) === 'text');
+    const order = (id) => { const g = A.groups.find((x) => x.id === id); return inter ? (g.report_order ?? 999) * 1000 + g.position : A.members.find((x) => x.id === id).position; };
+    const mine = rows.filter((r) => r.rater_id === m.id).sort((a, b) => order(a[key]) - order(b[key]));
+    return `<div class="tablewrap"><table><tr><th>${inter ? '評的組' : '評的組員'}</th>${crits.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}<th class="num">給的平均</th><th class="num">其他人平均</th><th>評語</th></tr>${mine.map((r) => {
+      const others = mean(rows.filter((x) => x[key] === r[key] && x.rater_id && x.rater_id !== m.id).map((x) => ratingAvg(x, crits)).filter((v) => v != null));
+      const g = inter && A.groups.find((x) => x.id === r[key]);
+      const texts = commentItems(r, textCrit).map((t) => { const hid = isHidden(r, t.key); return `<div class="${hid ? 'sub' : ''}">${esc(t.text)}${hid ? '（已隱藏）' : ''}</div>`; }).join('');
+      return `<tr><td>${inter ? groupChip(g.name, g.position, 'sm') : esc(A.members.find((x) => x.id === r[key]).name)}</td>${crits.map((c) => `<td class="num">${r.scores?.[c.id] ?? '–'}</td>`).join('')}<td class="num"><b>${fmt(ratingAvg(r, crits))}</b></td><td class="num">${fmt(others)}</td><td>${texts || '<span class="sub">沒有寫評語</span>'}</td></tr>`;
+    }).join('')}</table></div>`;
   }
   function renderResults() {
     const max = A.act.scale_max;
@@ -953,10 +962,16 @@ button.danger.small { padding: 6px 12px; font-size: 13px; }
     $('r-flags-rule').textContent = `列出條件：平均比其他人給同一批對象的分數低或高 ${fmt(flagGap(), 1)} 分以上、全部給同一分，九成以上給滿分，或有高有低但平均落差達 ${fmt(A.act.scale_max * 0.25)} 分（至少評過 2 個對象）。`
       + (!intraOn ? '' : A.act.intra_named ? '組間與組內都會檢查；組內人數少，差距僅供參考。' : '這個活動的組內互評是匿名的，只能檢查組間。');
     $('r-flags').innerHTML = flags.length
-      ? `<tr><th>排除</th><th>評分者</th><th>類型</th><th>情況</th><th class="num">平均給分</th><th class="num">其他人平均</th><th class="num">相差</th><th></th></tr>` + flags.map((f) => `<tr><td><input type="checkbox" aria-label="排除${esc(f.m.name)}的${f.kind === 'inter' ? '組間' : '組內'}評分" data-ex="${f.key}" ${A.excluded.has(f.key) ? 'checked' : ''}></td><td>${groupChip(f.m.group.name, f.m.group.position, 'sm')} <b>${esc(f.m.name)}</b></td><td>${f.kind === 'inter' ? '組間' : '組內'}</td><td>${f.why.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}</td><td class="num">${fmt(f.avg)}</td><td class="num">${fmt(f.others)}</td><td class="num"><b>${f.diff == null ? '—' : (f.diff > 0 ? '+' : '') + fmt(f.diff)}</b></td><td><button class="ghost small" data-see="${f.key}">看明細</button></td></tr>`).join('')
+      ? `<tr><th>評分者</th><th>類型</th><th>情況</th><th class="num">平均給分</th><th class="num">其他人平均</th><th class="num">相差</th></tr>` + flags.map((f) => {
+          const open = A.flagOpen.has(f.key);
+          return `<tr><td>${groupChip(f.m.group.name, f.m.group.position, 'sm')} <button class="flagname" type="button" data-see="${f.key}" aria-expanded="${open}">${esc(f.m.name)}</button></td><td>${f.kind === 'inter' ? '組間' : '組內'}</td><td>${f.why.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}</td><td class="num">${fmt(f.avg)}</td><td class="num">${fmt(f.others)}</td><td class="num"><b>${f.diff == null ? '—' : (f.diff > 0 ? '+' : '') + fmt(f.diff)}</b></td></tr><tr class="flagmore${open ? '' : ' hidden'}"><td colspan="6">${flagDetail(f)}</td></tr>`;
+        }).join('')
       : '<tr><td class="sub">目前沒有需要留意的評分。</td></tr>';
-    $('r-flags').querySelectorAll('[data-ex]').forEach((cb) => cb.onchange = () => { cb.checked ? A.excluded.add(cb.dataset.ex) : A.excluded.delete(cb.dataset.ex); renderResults(); });
-    $('r-flags').querySelectorAll('[data-see]').forEach((b) => b.onclick = () => openWho(...b.dataset.see.split(':')));
+    $('r-flags').querySelectorAll('[data-see]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.see, on = !A.flagOpen.has(k);
+      on ? A.flagOpen.add(k) : A.flagOpen.delete(k);
+      b.setAttribute('aria-expanded', String(on)); b.closest('tr').nextElementSibling.classList.toggle('hidden', !on);
+    });
 
     const groupOf = (id) => A.members.find((m) => m.id === id)?.group.name || '?';
     const textCrit = A.crit.filter((c) => qt(c) === 'text');
