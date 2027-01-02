@@ -20,9 +20,9 @@
           --accent: #6b9bff; --accent-soft: #23314f; --seg: #363b41; --ok: #4cc27f; --ok-soft: #1e3a2a; --warn: #f0a050; --err: #ff6b6b; }
 :root[data-tone=light] { --bg: #f4f5f7; --card: #fff; --line: #dfe2e6; --text: #1f2328; --dim: #67707a;
   --accent: #3b6fe0; --accent-soft: #e8efff; --seg: #eceff3; --ok: #1f8a4c; --ok-soft: #e3f5ea; --warn: #b4540a; --err: #c62828; }
-:root[data-theme=candle] { --accent: #d98a3a; --accent-soft: #3a2a1c; --card: #2a211b; --line: #45372b; --seg: #3a2f27; }
-:root[data-theme=starry] { --accent: #8f7dff; --accent-soft: #2c2a5e; --card: #1f2150; --line: #36397a; --seg: #2c2f6a; }
-:root[data-theme=ember]  { --accent: #e8743f; --accent-soft: #3a1e1a; --card: #2a1a1c; --line: #45292b; --seg: #3a2527; }
+:root[data-theme=candle] { --accent: #d98a3a; --accent-soft: #3a2a1c; --card: #2a211b; --line: #45372b; --seg: #3a2f27; --bg: #1c1511; }
+:root[data-theme=starry] { --accent: #8f7dff; --accent-soft: #2c2a5e; --card: #1f2150; --line: #36397a; --seg: #2c2f6a; --bg: #15173d; }
+:root[data-theme=ember]  { --accent: #e8743f; --accent-soft: #3a1e1a; --card: #2a1a1c; --line: #45292b; --seg: #3a2527; --bg: #1b1011; }
 :root[data-theme=pastel] { --accent: #c2547f; --accent-soft: #f9e4ee; }
 :root[data-theme=bubble] { --accent: #4a7be6; }
 :root[data-theme=dawn]   { --accent: #b8532f; --accent-soft: #fde8de; }
@@ -74,19 +74,35 @@ button:disabled { opacity: .45; cursor: default; }
         background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; width: 100%;
         color: var(--text); font-weight: 600; text-align: left; }
 .item .tag { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.item:disabled { opacity: 1; }
 .item.done { cursor: default; }
 .item.done .tag { background: var(--ok-soft); color: var(--ok); }
 .crit { padding: 14px 0; border-bottom: 1px solid var(--line); }
-.crit:last-of-type { border-bottom: 0; }
+.crit:first-child { padding-top: 0; }
+.crit:last-child { border-bottom: 0; padding-bottom: 0; }
+.crit textarea { margin-top: 10px; display: block; }
+.crit.miss .q { color: var(--err); }
 .crit .q { font-weight: 700; }
 .crit .d { color: var(--dim); font-size: 13px; margin-top: 2px; }
 .scale { display: flex; gap: 4px; margin-top: 12px; }
 .scale button { flex: 1; height: 46px; padding: 0; border-radius: 4px; background: var(--seg); color: var(--dim);
-                font-weight: 700; font-size: 15px; transition: background .15s, color .15s; }
+                font-weight: 700; font-size: 15px; transition: background .15s, color .15s, transform .15s; }
 .scale button:first-child { border-radius: 12px 4px 4px 12px; }
 .scale button:last-child { border-radius: 4px 12px 12px 4px; }
 .scale button.fill { background: var(--accent); color: #fff; }
-.scale button.fill.cur { filter: brightness(.88); }
+.scale button.cur { font-size: 20px; transform: scale(1.1); border-radius: 12px; box-shadow: 0 0 0 3px var(--card), 0 3px 10px rgba(0,0,0,.25); position: relative; z-index: 1; }
+.scale-read b { color: var(--accent); font-size: 15px; }
+.tabs small { font-size: 13px; font-weight: 600; opacity: .8; margin-left: 4px; }
+.pwtoggle { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 15px; }
+.pwtoggle input { width: 20px; height: 20px; accent-color: var(--accent); }
+dialog { margin: auto; width: min(400px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 18px; padding: 20px 18px; background: var(--card); color: var(--text); font: inherit; }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog h2 { font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+dialog dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+dialog dd { font-weight: 700; color: var(--accent); }
+dialog dd.txt { grid-column: 1 / -1; color: var(--text); font-weight: 400; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; }
+dialog .row { display: flex; gap: 10px; margin-top: 14px; }
+dialog .row button { flex: 1; }
 .scale-read { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--dim); margin-top: 6px; min-height: 1.4em; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 10px; }
 .picks button { background: var(--seg); color: var(--text); font-weight: 600; padding: 14px 8px; }
@@ -107,7 +123,7 @@ button:disabled { opacity: .45; cursor: default; }
 .item .gchip { font-size: 16px; }
 .item .lead { display: flex; align-items: center; gap: 10px; }
 .ord { font-size: 12px; font-weight: 700; color: var(--dim); white-space: nowrap; }
-.item.done .gchip { opacity: .55; }
+.item.done .gchip { opacity: .7; }
 .item.wait { cursor: default; opacity: .7; }
 .item.wait .tag { background: var(--line); color: var(--dim); }
 .item.wait .gchip { opacity: .6; }
@@ -178,6 +194,7 @@ button:disabled { opacity: .45; cursor: default; }
         <label class="f" for="pin-old">密碼</label>
         <input id="pin-old" class="pin" type="password" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
+      <label class="pwtoggle"><input type="checkbox" id="pin-show"> 顯示密碼</label>
       <button id="btn-pin" class="full" type="submit"></button>
       <p class="err" id="err-pin"></p>
       <p class="sub" id="pin-foot"></p>
@@ -192,13 +209,13 @@ button:disabled { opacity: .45; cursor: default; }
     </div>
     <div id="closed" class="banner warn hidden">老師還沒開放評分（或評分已結束）。開放後按右上角「重新整理」。</div>
     <div class="tabs" id="tabs">
-      <button data-tab="inter" class="on">評其他組</button>
-      <button data-tab="intra">評組員</button>
+      <button data-tab="inter" class="on">評其他組<small></small></button>
+      <button data-tab="intra">評組員<small></small></button>
     </div>
     <p class="anon hidden" id="anon-note"></p>
     <p class="progress" id="progress"></p>
-    <div id="picks"></div>
     <div class="list" id="list"></div>
+    <div id="picks"></div>
   </section>
 
   <!-- 4. 評分表單 -->
@@ -215,6 +232,7 @@ button:disabled { opacity: .45; cursor: default; }
     <p class="err" id="err-form"></p>
   </section>
 </main>
+<dialog id="ask"><h2 id="ask-title"></h2><dl id="ask-body"></dl><p class="sub">送出後無法修改</p><div class="row"><button type="button" class="ghost" id="ask-no">再想想</button><button type="button" id="ask-yes">確定送出</button></div></dialog>
 <div class="toast hidden" id="toast"></div>
 
 <script src="../shared/vendor/supabase.js"></script>
@@ -255,6 +273,20 @@ button:disabled { opacity: .45; cursor: default; }
   function toast(msg) {
     const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 2200);
+  }
+  // 送出前的確認：列出自己選的分數與評語。舊瀏覽器沒有 dialog 就用內建的確認視窗
+  function ask(titleHtml, rows, plain) {
+    const d = $('ask');
+    if (!d.showModal) return Promise.resolve(confirm(plain));
+    $('ask-title').innerHTML = titleHtml;
+    $('ask-body').innerHTML = rows.map(([k, v, text]) => `<dt>${esc(k)}</dt><dd class="${text ? 'txt' : ''}">${esc(v)}</dd>`).join('');
+    return new Promise((done) => {
+      let yes = false;
+      $('ask-yes').onclick = () => { yes = true; d.close(); };
+      $('ask-no').onclick = () => d.close();
+      d.onclose = () => done(yes);
+      d.showModal();
+    });
   }
   function errMsg(e) {
     const m = e?.message || String(e);
@@ -441,11 +473,13 @@ button:disabled { opacity: .45; cursor: default; }
     $('pin-foot').textContent = first
       ? '密碼請自己記住，不要告訴同學。'
       : '忘記密碼請找老師重設，已送出的評分都會保留。';
-    for (const id of ['pin-new', 'pin-again', 'pin-old']) $(id).value = '';
+    for (const id of ['pin-new', 'pin-again', 'pin-old']) { $(id).value = ''; $(id).type = 'password'; }
+    $('pin-show').checked = false;
     $('err-pin').textContent = '';
     $('sno').classList.add('hidden'); $('pin').classList.remove('hidden');
     $(first ? 'pin-new' : 'pin-old').focus({ preventScroll: true });
   }
+  $('pin-show').onchange = (e) => { for (const id of ['pin-new', 'pin-again', 'pin-old']) $(id).type = e.target.checked ? 'text' : 'password'; };
   $('pin-back').onclick = () => { L = null; $('pin').classList.add('hidden'); $('sno').classList.remove('hidden'); $('sno-no').value = ''; $('sno-no').focus(); };
   $('pin').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -499,15 +533,20 @@ button:disabled { opacity: .45; cursor: default; }
     $('tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
     const hasRate = crits(S.tab).length > 0;
     // 逐組開放：還沒報告的組先鎖住；進來前就整組報告完的組（下一組已開放）不用評
-    const paced = S.tab === 'inter' && a.inter_paced && !S.makeup;
-    const state = (t) => S.done[S.tab].has(t.id) ? 'done'
-      : !paced ? 'open'
+    const pacedOn = a.inter_paced && !S.makeup, paced = S.tab === 'inter' && pacedOn;
+    const stateOf = (tab, t) => S.done[tab].has(t.id) ? 'done'
+      : !(tab === 'inter' && pacedOn) ? 'open'
       : !t.opened_at ? 'notyet'
       : S.arrived && t.ended_at && S.arrived > Date.parse(t.ended_at) ? 'missed' : 'open';
-    const list = hasRate ? targets(S.tab).filter((t) => state(t) !== 'missed') : [], done = S.done[S.tab];
+    const state = (t) => stateOf(S.tab, t);
+    const tally = (tab) => {
+      const ls = crits(tab).length ? targets(tab).filter((t) => stateOf(tab, t) !== 'missed') : [], ps = pickQs(tab);
+      return [ls.filter((t) => S.done[tab].has(t.id)).length + ps.filter((c) => S.done.pick.has(c.id)).length, ls.length + ps.length];
+    };
+    $('tabs').querySelectorAll('button').forEach((b) => { const [x, y] = tally(b.dataset.tab); b.querySelector('small').textContent = y && x === y ? '✓' : `${x}/${y}`; });
+    const list = hasRate ? targets(S.tab).filter((t) => state(t) !== 'missed') : [];
     const pq = pickQs(S.tab);
-    const total = list.length + pq.length;
-    const n = list.filter((t) => done.has(t.id)).length + pq.filter((c) => S.done.pick.has(c.id)).length;
+    const [n, total] = tally(S.tab);
     $('anon-note').textContent = a.intra_named ? '🔒 組員不會看到是誰評的。' : '🔒 組內互評完全匿名，連老師也看不到是誰給的分數。';
     $('anon-note').classList.toggle('hidden', S.tab !== 'intra');
     $('progress').textContent = n === total && total
@@ -567,7 +606,7 @@ button:disabled { opacity: .45; cursor: default; }
     $('picks').querySelectorAll('.pickcard:not(.done) .picks button').forEach((b) => b.onclick = async () => {
       const cid = b.closest('.pickcard').dataset.c, c = S.info.criteria.find((x) => x.id === cid);
       if (!S.info.activity.is_open) { toast('老師還沒開放評分'); return; }
-      if (!confirm(`「${c.label}」\n確定選「${b.textContent}」？送出後無法修改。`)) return;
+      if (!await ask(esc(c.label), [['你選的是', b.textContent]], `「${c.label}」\n確定選「${b.textContent}」？送出後無法修改。`)) return;
       try {
         await rpc('student_pick', { p_code: S.code, p_member: S.me.id, p_token: deviceToken(), p_criterion: cid, p_target: b.dataset.t });
         S.done.pick.add(cid); toast('已送出 ✓'); renderHome();
@@ -596,7 +635,7 @@ button:disabled { opacity: .45; cursor: default; }
           : `<div class="scale" role="radiogroup" aria-label="${esc(c.label)}">${
               Array.from({ length: max }, (_, i) => i + 1).map((v) =>
                 `<button type="button" role="radio" aria-label="${v} 分${word(v) ? '，' + word(v) : ''}" data-v="${v}">${v}</button>`).join('')}</div>
-             <div class="scale-read"><span>1 = ${max === 5 ? '再加油' : '最低'}</span><span>${max} = ${max === 5 ? '超讚' : '最高'}</span></div>`}
+             <div class="scale-read"><span>1 = ${max === 5 ? '再加油' : '最低'}</span><b></b><span>${max} = ${max === 5 ? '超讚' : '最高'}</span></div>`}
       </div>`).join('');
     $('form-crit').querySelectorAll('.crit').forEach((el) => {
       const cid = el.dataset.id;
@@ -606,15 +645,16 @@ button:disabled { opacity: .45; cursor: default; }
           const n = +x.dataset.v;
           x.classList.toggle('fill', n <= v); x.classList.toggle('cur', n === v); x.setAttribute('aria-checked', n === v);
         });
+        const rd = el.querySelector('.scale-read b'); if (rd) rd.textContent = v ? `${v} 分` : '';
       };
       el.querySelectorAll('.scale button').forEach((b) => b.onclick = () => {
         S.answers[cid] = +b.dataset.v;
-        $('err-form').textContent = '';
+        $('err-form').textContent = ''; el.classList.remove('miss');
         paint(); store.set(key, S.answers);
       });
       paint();
       const ta = el.querySelector('textarea');
-      if (ta) ta.oninput = () => { S.answers[cid] = ta.value; store.set(key, S.answers); };
+      if (ta) ta.oninput = () => { el.classList.remove('miss'); S.answers[cid] = ta.value; store.set(key, S.answers); };
     });
     show('form');
   }
@@ -624,13 +664,21 @@ button:disabled { opacity: .45; cursor: default; }
     const scores = {}, texts = {};
     const missing = [];
     for (const c of crits(kind)) {
-      if (qt(c) === 'text') { const v = (S.answers[c.id] || '').trim(); if (v) texts[c.id] = v; else if (c.required) missing.push(c.label); }
+      if (qt(c) === 'text') { const v = (S.answers[c.id] || '').trim(); if (v) texts[c.id] = v; else if (c.required) missing.push(c); }
       else if (S.answers[c.id]) scores[c.id] = S.answers[c.id];
-      else missing.push(c.label);
+      else missing.push(c);
     }
-    if (missing.length) { $('err-form').textContent = '還沒完成：' + missing.join('、'); return; }
+    if (missing.length) {
+      // 標出漏掉的題目，並捲到第一題
+      $('err-form').textContent = '還沒完成：' + missing.map((c) => c.label).join('、');
+      const els = missing.map((c) => $('form-crit').querySelector(`[data-id="${c.id}"]`));
+      els.forEach((el) => el.classList.add('miss')); els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     const name = targets(kind).find((x) => x.id === id).name;
-    if (!confirm(`確定送出對「${name}」的評分？送出後無法修改。`)) return;
+    const pos = targets(kind).find((x) => x.id === id).position;
+    const sum = crits(kind).filter((c) => qt(c) !== 'text').map((c) => [c.label, `${scores[c.id]} 分`]).concat(crits(kind).filter((c) => texts[c.id]).map((c) => [c.label, texts[c.id], true]));
+    if (!await ask(`你給 ${kind === 'inter' ? groupChip(name, pos) : esc(name)} 的評分`, sum, `確定送出對「${name}」的評分？送出後無法修改。`)) return;
     $('btn-submit').disabled = true;
     try {
       await rpc(kind === 'inter' ? 'student_rate_group' : 'student_rate_member', {
