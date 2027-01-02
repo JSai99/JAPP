@@ -108,6 +108,14 @@ function loadDb() {
       d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
       d.state = d.state || {};
       d.classes.forEach(repairClass);
+      // 有期限的名單（從連結載入的）過期就自動清掉
+      const gone = d.classes.filter(c => c.expires && c.expires < today());
+      if (gone.length) {
+        d.classes = d.classes.filter(c => !gone.includes(c));
+        gone.forEach(c => delete d.state[c.id]);
+        if (!d.classes.length) d.classes = freshDb().classes;
+        if (!d.classes.some(c => c.id === d.currentId)) d.currentId = d.classes[0].id;
+      }
       return d;
     }
   } catch (e) { /* 壞掉就重來 */ }
@@ -995,6 +1003,48 @@ async function readTextFile(file) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
   catch (e) { return new TextDecoder('big5').decode(buf); }   // Excel 中文版另存的 CSV 常是 Big5
 }
+// 併入班級：同名的班級換成新名單，抽過／缺席的狀態保留
+function mergeClasses(list, expires) {
+  const merged = [];
+  for (const c of list) {
+    if (!c || !c.name || !Array.isArray(c.students)) continue;
+    const students = c.students.filter(s => s && s.name).map(s => ({
+      id: s.id || uid(), name: String(s.name), gender: normGender(s.gender), dept: String(s.dept || ''),
+    }));
+    let cls = db.classes.find(x => x.name === c.name);
+    if (cls) cls.students = keepIds(cls.students, students);
+    else db.classes.push(cls = { id: uid(), name: String(c.name), students });
+    if (expires) cls.expires = expires;
+    merged.push(cls);
+  }
+  return merged;
+}
+
+/* 從連結載入名單：網址 #load=檔名.金鑰
+ * data/ 裡的名單是 AES-GCM 加密過的，金鑰只在老師手上的連結裡（# 後面的內容不會送到伺服器），
+ * 所以公開的 repo 裡看不到學生姓名。載入後馬上把金鑰從網址列拿掉，投影時不會露出來。 */
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0));
+async function loadFromLink() {
+  const m = /^#load=([a-z0-9-]+)\.([\w-]+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const res = await fetch(`data/${m[1]}.json`, { cache: 'no-store' });
+    if (res.status === 404) { toast('⌛ 這份名單已經下架了', 6000); return; }
+    if (!res.ok) throw new Error(res.status);
+    const box = await res.json();
+    if (box.expires < today()) { toast('⌛ 這個連結已經過期了', 6000); return; }
+    const key = await crypto.subtle.importKey('raw', unb64(m[2]), 'AES-GCM', false, ['decrypt']);
+    const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.data));
+    const merged = mergeClasses(JSON.parse(new TextDecoder().decode(buf)).classes, box.expires);
+    if (!merged.length) throw new Error('empty');
+    db.currentId = merged[0].id;
+    S().mode = 'pick';
+    save(); renderClassSel(); refresh();
+    toast(`✅ 已載入 ${merged.length} 份名單`, 4000);
+  } catch (e) { toast('⚠️ 名單載入失敗，請確認網路後再開一次連結', 6000); }
+}
+
 async function importFile(file) {
   const text = (await readTextFile(file)).replace(/^﻿/, '');
   if (/\.json$/i.test(file.name)) {
@@ -1003,15 +1053,7 @@ async function importFile(file) {
     const list = Array.isArray(data.classes) ? data.classes : null;
     if (!list || !list.length) { toast('⚠️ 這不是課堂轉盤的備份檔'); return; }
     if (!confirm(`要匯入 ${list.length} 個班級嗎？\n（同名的班級會被備份檔裡的名單取代）`)) return;
-    for (const c of list) {
-      if (!c || !c.name || !Array.isArray(c.students)) continue;
-      const students = c.students.filter(s => s && s.name).map(s => ({
-        id: s.id || uid(), name: String(s.name), gender: normGender(s.gender), dept: String(s.dept || ''),
-      }));
-      const same = db.classes.find(x => x.name === c.name);
-      if (same) same.students = keepIds(same.students, students);
-      else db.classes.push({ id: uid(), name: String(c.name), students });
-    }
+    mergeClasses(list);
     save();
     loadEditor();
     renderClassSel(); refresh();
@@ -1216,4 +1258,6 @@ bind();
 renderClassSel();
 refresh();
 save();
+loadFromLink();
+window.addEventListener('hashchange', loadFromLink);
 })();
